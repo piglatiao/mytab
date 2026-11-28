@@ -26,22 +26,27 @@
     <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
     <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M7 17L17 7M9 7h8v8"/></symbol>
   </svg>
 
   <a class="skip-link" href="#main">跳到书签内容</a>
 
-  <!-- 背景层：两张图片层用于换背景时交叉淡入，画布为可开关的氛围流光，最上面是暗度遮罩 -->
+  <!-- 顶部阅读进度条：随页面滚动伸长 -->
+  <div class="progress" aria-hidden="true"></div>
+
+  <!-- 背景层：两张图片层用于换背景，流光画布、暗度遮罩，最上面是粒子画布 -->
   <div class="bg" aria-hidden="true">
     <div class="bg__image" id="bgImage"></div>
     <div class="bg__image bg__image--next" id="bgImageNext"></div>
     <canvas class="bg__ambient" id="bgAmbient"></canvas>
     <div class="bg__shade" id="bgShade"></div>
+    <canvas class="bg__particles" id="bgParticles"></canvas>
   </div>
 
   <div class="app" id="app">
 
     <!-- 左侧：目录树，内容由脚本按书签文件的层级原样生成 -->
-    <aside class="sidebar" id="sidebar" aria-label="书签目录">
+    <aside class="sidebar" id="sidebar" aria-label="书签目录" data-glow>
       <div class="sidebar__head">
         <span class="brand">
           <svg class="brand__mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z"/></svg>
@@ -62,19 +67,22 @@
     <main class="main" id="main" tabindex="-1">
 
       <header class="topbar">
-        <button class="icon-btn topbar__menu" id="menuToggle" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="打开目录">
+        <button class="icon-btn topbar__menu" id="menuToggle" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="打开目录" data-magnetic>
           <svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg>
         </button>
-        <button class="icon-btn" id="settingsOpen" type="button" aria-haspopup="dialog" aria-label="背景设置">
+        <button class="icon-btn" id="settingsOpen" type="button" aria-haspopup="dialog" aria-label="背景设置" data-magnetic>
           <svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg>
         </button>
       </header>
 
       <section class="hero" data-enter aria-labelledby="greeting">
-        <time class="hero__clock" id="clock" aria-hidden="true">--:--</time>
+        <div class="hero__time" aria-hidden="true">
+          <time class="hero__clock" id="clock">--:--</time>
+          <span class="hero__seconds"><span class="hero__seconds-bar" id="seconds"></span></span>
+        </div>
         <h1 class="hero__greeting" id="greeting">我的书签</h1>
         <p class="hero__date" id="date"></p>
-        <button class="search-trigger" id="searchOpen" type="button" aria-haspopup="dialog">
+        <button class="search-trigger" id="searchOpen" type="button" aria-haspopup="dialog" data-glow>
           <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
           <span class="search-trigger__text">搜索书签</span>
           <kbd class="search-trigger__key">Ctrl K</kbd>
@@ -107,7 +115,10 @@
              role="combobox" aria-expanded="false" aria-controls="searchResults" aria-autocomplete="list" aria-label="搜索书签">
       <kbd class="palette__key">Esc</kbd>
     </div>
-    <ul class="palette__results" id="searchResults" role="listbox" aria-label="搜索结果"></ul>
+    <div class="palette__scroll">
+      <span class="palette__glider" id="searchGlider" aria-hidden="true"></span>
+      <ul class="palette__results" id="searchResults" role="listbox" aria-label="搜索结果"></ul>
+    </div>
     <p class="palette__empty" id="searchEmpty" hidden>没有匹配的书签</p>
   </dialog>
 
@@ -152,6 +163,12 @@
         <span class="switch__label">氛围流光</span>
       </label>
 
+      <label class="switch" for="fxToggle">
+        <input class="switch__input" id="fxToggle" type="checkbox" checked>
+        <span class="switch__track" aria-hidden="true"></span>
+        <span class="switch__label">动态特效（粒子、视差、卡片倾斜与追光）</span>
+      </label>
+
       <p class="settings__msg" id="bgMsg" role="status"></p>
 
       <footer class="settings__foot">
@@ -166,6 +183,7 @@
   <template id="tplTreeItem">
     <li class="tree__item">
       <div class="tree__row">
+        <span class="tree__hl" aria-hidden="true"></span>
         <button class="tree__toggle" type="button" aria-expanded="false" aria-label="展开子目录">
           <svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg>
         </button>
@@ -175,7 +193,7 @@
           <span class="tree__count"></span>
         </button>
       </div>
-      <ul class="tree__children" hidden></ul>
+      <div class="tree__sub" inert><ul class="tree__children"></ul></div>
     </li>
   </template>
 
@@ -190,9 +208,10 @@
     </section>
   </template>
 
-  <!-- 一张书签卡片：图标（自带图标或首字字块）+ 标题 + 域名 -->
+  <!-- 一张书签卡片：特效层（光斑、扫光、水波纹）+ 图标 + 标题 + 域名 + 角标箭头 -->
   <template id="tplCard">
     <a class="card" target="_blank" rel="noopener noreferrer">
+      <span class="card__fx" aria-hidden="true"></span>
       <span class="card__icon" aria-hidden="true">
         <img class="card__img" alt="" width="32" height="32" decoding="async" hidden>
         <span class="card__letter"></span>
@@ -201,6 +220,7 @@
         <span class="card__title"></span>
         <span class="card__host"></span>
       </span>
+      <svg class="icon card__go" aria-hidden="true"><use href="#i-arrow"/></svg>
     </a>
   </template>
 
