@@ -4,6 +4,7 @@
 
   // ---------- 常量 ----------
   const BOOKMARK_FILE = 'bookmarks.html';      // 浏览器导出的书签文件，更新书签时覆盖它即可
+  const WALLPAPER_FILE = './img.json';          // 壁纸清单随页面部署，补充链接后无需改脚本
   const SETTINGS_KEY = 'tab.settings';         // 背景设置在 localStorage 中的键
   const DB_NAME = 'tab-bookmarks';             // IndexedDB 库名：保存上传的背景图与手动导入的书签
   const STORE = 'kv';
@@ -692,8 +693,9 @@
   let swapToken = 0;       // 换图序号，连续换图时只让最后一次收尾
   let bgRequest = 0;       // 背景请求序号，丢弃过期的加载结果
   let objectUrl = '';      // 当前上传图片的临时地址
+  let wallpaperController = null;
 
-  const settings = Object.assign({ mode: 'default', url: '', blur: 0, dim: 40, ambient: true, fx: true }, (function () {
+  const settings = Object.assign({ mode: 'random', url: '', blur: 0, dim: 40, ambient: true, fx: true }, (function () {
     try { return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch (e) { return {}; }
   })());
   if (!['full', 'light', 'still'].includes(settings.motion)) settings.motion = settings.fx === false ? 'still' : 'full';
@@ -711,6 +713,73 @@
   function setMsg(text, isError) {
     bgMsg.textContent = text;
     bgMsg.classList.toggle('is-error', Boolean(isError));
+  }
+
+  /** 新操作取消未完成的随机请求与换图动画，只有最后一次操作可以保存结果。 */
+  function beginBackgroundRequest() {
+    const request = ++bgRequest;
+    if (wallpaperController) wallpaperController.abort();
+    wallpaperController = null;
+    layerAnimations.forEach((animation) => { if (animation) animation.cancel(); });
+    $('bgRandom').disabled = false;
+    $('bgRandom').removeAttribute('aria-busy');
+    $('bgRandomLabel').textContent = '随机换一张';
+    $('bgRandomStatus').textContent = '每次打开随机更换，也可手动换一张。';
+    return request;
+  }
+
+  /** 重新读取站点壁纸清单，过滤非图片链接并去重，确保后续补充的链接能够生效。 */
+  async function randomBackground() {
+    const request = beginBackgroundRequest();
+    const controller = new AbortController();
+    wallpaperController = controller;
+    const button = $('bgRandom');
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    $('bgRandomLabel').textContent = '正在切换…';
+    $('bgRandomStatus').textContent = '正在读取壁纸库…';
+    setMsg('正在读取壁纸库…');
+    let timer = setTimeout(() => controller.abort(), IMAGE_TIMEOUT);
+    try {
+      const response = await fetch(WALLPAPER_FILE, { cache: 'no-cache', signal: controller.signal });
+      if (!response.ok) throw new Error('manifest');
+      const data = await response.json();
+      clearTimeout(timer);
+      timer = null;
+      if (request !== bgRequest) return;
+      if (!data || !Array.isArray(data.wallpapers)) throw new Error('format');
+      const unique = new Set();
+      data.wallpapers.forEach((raw) => {
+        if (typeof raw !== 'string') return;
+        try {
+          const url = new URL(raw.trim());
+          if (/^https?:$/.test(url.protocol) && /\.(?:jpe?g|png|webp|avif|gif|bmp|svg)$/i.test(url.pathname)) unique.add(url.href);
+        } catch (e) { /* 无效条目不参与随机 */ }
+      });
+      const urls = Array.from(unique);
+      if (!urls.length) throw new Error('empty');
+      const candidates = urls.length > 1 ? urls.filter((url) => url !== settings.url) : urls;
+      const selected = candidates[Math.floor(Math.random() * candidates.length)];
+      $('bgRandomStatus').textContent = '已找到 ' + urls.length + ' 张壁纸，正在加载图片…';
+      const applied = await applyUrl(selected, 'random', request);
+      if (request !== bgRequest) return;
+      $('bgRandomStatus').textContent = applied ? '当前使用随机壁纸 · 图库共 ' + urls.length + ' 张' : '本次切换失败，原背景已保留，可重试。';
+    } catch (error) {
+      if (request !== bgRequest) return;
+      const message = error.message === 'empty' ? '壁纸库中没有可用图片，请补充图片链接后重试。'
+        : error.message === 'format' || error instanceof SyntaxError ? '壁纸清单格式有误，请检查 wallpapers 数组。'
+        : '壁纸库读取失败或超时，请稍后重试。';
+      $('bgRandomStatus').textContent = message;
+      setMsg(message + ' 已保留原背景。', true);
+    } finally {
+      clearTimeout(timer);
+      if (request === bgRequest) {
+        wallpaperController = null;
+        button.disabled = false;
+        button.removeAttribute('aria-busy');
+        $('bgRandomLabel').textContent = '随机换一张';
+      }
+    }
   }
 
   /** 把模糊、暗度同步到样式变量和滑块 */
@@ -787,8 +856,9 @@
     particles.setHue(value);
   }
 
-  /** 把已加载成功的图片换成背景：淡入的同时从光标位置圆形扩散揭开 */
-  async function showImage(src) {
+  /** 把已加载成功的图片换成背景；request 用于阻止被后续操作取代的动画保存结果。 */
+  async function showImage(src, request) {
+    if (request !== bgRequest) return false;
     const token = ++swapToken;
     const previousIndex = activeLayer;
     const nextIndex = 1 - activeLayer;
@@ -818,7 +888,7 @@
           new Promise((resolve, reject) => { timer = setTimeout(() => reject(new Error('timeout')), 1800); })
         ]);
       }
-      completed = true;
+      completed = request === bgRequest;
     } catch (e) { /* 被新请求取代或动画失败时只清理当前状态 */ }
     finally {
       clearTimeout(timer);
@@ -850,15 +920,17 @@
   /**
    * 使用图片链接作为背景：加载成功才切换并保存，失败保留原背景
    * @param {string} raw 用户输入或已保存的链接
+   * @param {string} mode 保存的来源，手动链接为 url，随机壁纸为 random
+   * @param {number} request 当前操作序号；随机模式复用读取清单前取得的序号
    */
-  async function applyUrl(raw) {
+  async function applyUrl(raw, mode = 'url', request = beginBackgroundRequest()) {
+    if (request !== bgRequest) return false;
     let url;
     try { url = new URL(raw.trim()); } catch (e) { url = null; }
     if (!url || !/^https?:$/.test(url.protocol)) {
       setMsg('请输入完整的图片链接，以 http:// 或 https:// 开头。', true);
       return;
     }
-    const request = ++bgRequest;
     setMsg('正在加载图片…');
     let img;
     try {
@@ -874,7 +946,7 @@
       }
     }
     if (request !== bgRequest) return;
-    const displayed = await showImage(url.href);
+    const displayed = await showImage(url.href, request);
     if (request !== bgRequest) return;
     if (!displayed) {
       setMsg('背景切换未完成，请重试。', true);
@@ -882,11 +954,14 @@
     }
     keepObjectUrl('');
     setAccent(pickHue(img));
-    settings.mode = 'url';
+    const previousKey = settings.bgKey || 'bg';
+    settings.mode = mode;
     settings.url = url.href;
+    delete settings.bgKey;
     const saved = saveSettings();
-    if (saved) idbDel('bg', () => request === bgRequest).catch(() => {});
+    if (saved) idbDel(previousKey, () => request === bgRequest).catch(() => {});
     setMsg(saved ? '背景已更新并保存。' : '背景已更新，但浏览器未能保存设置，重新打开后可能无法恢复。', !saved);
+    return true;
   }
 
   /**
@@ -902,9 +977,11 @@
       setMsg('图片超过 20MB，请换一张小一些的。', true);
       return;
     }
-    const request = ++bgRequest;
+    const request = beginBackgroundRequest();
     setMsg('正在处理图片…');
     const url = URL.createObjectURL(file);
+    // 新图片单独暂存，换图成功后再更新引用，取消操作不会覆盖原上传图片。
+    const key = 'bg.' + Date.now() + '.' + request + '.' + Math.random().toString(36).slice(2);
     let img;
     try {
       img = await loadImage(url, false);
@@ -912,7 +989,7 @@
         URL.revokeObjectURL(url);
         return;
       }
-      await idbSet('bg', file, () => request === bgRequest);
+      await idbSet(key, file, () => request === bgRequest);
     } catch (e) {
       URL.revokeObjectURL(url);
       if (request === bgRequest) {
@@ -922,24 +999,29 @@
     }
     if (request !== bgRequest) {
       URL.revokeObjectURL(url);
+      idbDel(key).catch(() => {});
       return;
     }
-    const displayed = await showImage(url);
+    const displayed = await showImage(url, request);
     if (request !== bgRequest || !displayed) {
       URL.revokeObjectURL(url);
+      idbDel(key).catch(() => {});
       if (request === bgRequest) setMsg('背景切换未完成，请重试。', true);
       return;
     }
     keepObjectUrl(url);
     setAccent(pickHue(img));
+    const previousKey = settings.bgKey || 'bg';
     settings.mode = 'upload';
     settings.url = '';
+    settings.bgKey = key;
     const saved = saveSettings();
+    if (saved) idbDel(previousKey, () => request === bgRequest).catch(() => {});
     setMsg(saved ? '背景已更新并保存。' : '图片已保存，但浏览器未能保存背景设置，重新打开后可能无法恢复。', !saved);
   }
 
   function resetBackground() {
-    const request = ++bgRequest;
+    const request = beginBackgroundRequest();
     swapToken++;
     layerAnimations.forEach((animation) => { if (animation) animation.cancel(); });
     layerAnimations.fill(null);
@@ -950,20 +1032,24 @@
     });
     keepObjectUrl('');
     setAccent(null);
+    const previousKey = settings.bgKey || 'bg';
     settings.mode = 'default';
     settings.url = '';
+    delete settings.bgKey;
     settings.blur = 0;
     settings.dim = 40;
     applyAdjust();
     const saved = saveSettings();
-    if (saved) idbDel('bg', () => request === bgRequest).catch(() => {});
+    if (saved) idbDel(previousKey, () => request === bgRequest).catch(() => {});
     bgUrl.value = '';
     setMsg(saved ? '已恢复默认背景。' : '已恢复默认背景，但浏览器未能保存设置。', !saved);
   }
 
   /** 页面打开时恢复上次保存的背景 */
   async function restoreBackground() {
-    if (settings.mode === 'url' && settings.url) {
+    if (settings.mode === 'random') {
+      await randomBackground();
+    } else if (settings.mode === 'url' && settings.url) {
       bgUrl.value = settings.url;
       const pending = applyUrl(settings.url);
       const request = bgRequest;
@@ -971,14 +1057,14 @@
       // 加载失败的提示保留，打开设置面板时能看到原因
       if (request === bgRequest && !bgMsg.classList.contains('is-error')) setMsg('');
     } else if (settings.mode === 'upload') {
-      const request = ++bgRequest;
-      const file = await idbGet('bg').catch(() => null);
+      const request = beginBackgroundRequest();
+      const file = await idbGet(settings.bgKey || 'bg').catch(() => null);
       if (!file || request !== bgRequest) return;
       const url = URL.createObjectURL(file);
       try {
         const img = await loadImage(url, false);
         if (request !== bgRequest) throw new Error('stale');
-        if (!await showImage(url) || request !== bgRequest) throw new Error('stale');
+        if (!await showImage(url, request) || request !== bgRequest) throw new Error('stale');
         keepObjectUrl(url);
         setAccent(pickHue(img));
       } catch (e) {
@@ -1645,6 +1731,7 @@
       e.target.value = '';
     });
     $('bgUrlApply').addEventListener('click', () => applyUrl(bgUrl.value));
+    $('bgRandom').addEventListener('click', randomBackground);
     bgUrl.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
       // 阻止回车提交表单导致面板关闭

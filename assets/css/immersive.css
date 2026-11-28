@@ -208,6 +208,16 @@ html[data-view="folder"] .dock-context { color: var(--ink); }
 .palette__scope button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent-soft); background: var(--accent-soft); }
 .immersive select.field__input { flex: none; width: 100%; color: var(--ink); font: inherit; font-size: 14px; }
 .immersive select.field__input option { color: var(--ink); background: #142329; }
+.background-random { padding: 16px; border: 1px solid var(--line); border-radius: var(--r-md); background: rgb(255 255 255 / .035); }
+.background-random__heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.background-random h3 { margin: 0; font-size: 15px; font-weight: 500; }
+.background-random .btn { flex: none; min-width: 136px; gap: 8px; padding-inline: 12px; font-size: 13px; color: var(--accent); }
+.background-random p { margin: 12px 0 0; font-size: 12px; color: var(--muted); line-height: 1.6; }
+.background-random .btn:disabled { cursor: wait; opacity: .65; transform: none; }
+@media (max-width: 420px) {
+  .background-random__heading { align-items: stretch; flex-direction: column; }
+  .background-random .btn { width: 100%; }
+}
 
 /* 开场遮罩不拦截操作，所有内容在结束后保持原位。 */
 html.is-intro .hero::before { content: ""; position: absolute; inset: -32px -20px; z-index: 5; background: #0b171b; pointer-events: none; animation: scene-unveil 1400ms cubic-bezier(.65, 0, .2, 1) both; }

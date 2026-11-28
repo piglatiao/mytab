@@ -33,6 +33,7 @@
     <symbol id="i-replay" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.6 7.4M3 4v7h7"/></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z"/></symbol>
+    <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M3 6h3c4 0 8 12 12 12h3M17 14l4 4-4 4M3 18h3c1.5 0 3-1.7 4.5-4M13.5 10C15 7.7 16.5 6 18 6h3M17 2l4 4-4 4"/></symbol>
   </svg>
 
   <a class="skip-link" href="#main">跳到书签内容</a>
@@ -187,6 +188,16 @@
           <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
         </button>
       </header>
+
+      <section class="background-random" aria-labelledby="bgRandomTitle">
+        <div class="background-random__heading">
+          <h3 id="bgRandomTitle">随机壁纸</h3>
+          <button class="btn" id="bgRandom" type="button" aria-describedby="bgRandomStatus">
+            <svg class="icon" aria-hidden="true"><use href="#i-shuffle"/></svg><span id="bgRandomLabel">随机换一张</span>
+          </button>
+        </div>
+        <p id="bgRandomStatus">每次打开随机更换，也可手动换一张。</p>
+      </section>
 
       <label class="dropzone" id="bgDrop" for="bgFile">
         <svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>
