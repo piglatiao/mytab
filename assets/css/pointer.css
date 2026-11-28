@@ -1,0 +1,75 @@
+/* 原生指针负责准确定位，装饰细环仅在完整动态档跟随。 */
+.pointer-aura {
+  position: fixed;
+  z-index: 1000;
+  top: 0;
+  left: 0;
+  width: 28px;
+  height: 28px;
+  pointer-events: none;
+  opacity: 0;
+  contain: layout style;
+  transition: opacity 120ms ease;
+}
+
+.pointer-aura.is-visible { opacity: 1; will-change: transform; }
+
+.pointer-aura__ring {
+  position: absolute;
+  inset: 0;
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, transparent);
+  border-radius: 50%;
+  background: transparent;
+  transform: scale(1);
+  transition: transform 180ms var(--ease), border-color 180ms ease, background-color 180ms ease;
+}
+
+.pointer-aura.is-link .pointer-aura__ring {
+  border-color: color-mix(in srgb, var(--accent) 72%, transparent);
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+  transform: scale(1.35);
+}
+
+.pointer-aura__ring::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 4px;
+  height: 4px;
+  border-top: 1px solid var(--accent);
+  border-right: 1px solid var(--accent);
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+
+.pointer-aura.is-link .pointer-aura__ring::after { opacity: 1; }
+
+.pointer-aura.is-pressed .pointer-aura__ring {
+  border-color: var(--accent);
+  transform: scale(.72);
+  transition-duration: 85ms;
+}
+
+@media (hover: hover) and (pointer: fine) and (forced-colors: none) {
+  html.immersive { cursor: url('../icons/cursor-default.svg') 4 3, default; }
+
+  html.immersive :is(a[href], button, select, summary, label[for], [role="button"], [role="option"], input[type="button"], input[type="submit"], input[type="reset"], input[type="file"], input[type="color"], input[type="checkbox"], input[type="radio"], .dropzone, .switch) {
+    cursor: url('../icons/cursor-link.svg') 4 3, pointer;
+  }
+
+  html.immersive :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="file"]):not([type="color"]), textarea, [contenteditable]:not([contenteditable="false"]), [role="textbox"]) {
+    cursor: text;
+  }
+
+  html.immersive input[type="range"] { cursor: ew-resize; }
+  html.immersive :is(:disabled, [aria-disabled="true"], [aria-disabled="true"] *) { cursor: not-allowed; }
+}
+
+html[data-motion-mode="light"] .pointer-aura,
+html[data-motion-mode="still"] .pointer-aura,
+html[data-overlay="true"] .pointer-aura { display: none; }
+
+@media (hover: none), (pointer: coarse), (prefers-reduced-motion: reduce), (forced-colors: active) {
+  .pointer-aura { display: none; }
+}

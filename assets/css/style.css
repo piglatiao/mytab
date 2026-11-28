@@ -163,12 +163,11 @@ kbd {
 }
 
 /* ---------- 边框追光：光标靠近时照亮边框，位置由脚本写入 --lx / --ly ---------- */
-[data-glow]::after {
-  content: "";
+.glow-edge {
   position: absolute; inset: 0;
   padding: 1px;
   border-radius: inherit;
-  background: radial-gradient(240px circle at var(--lx, -999px) var(--ly, -999px), hsl(var(--accent-h) 90% 78% / .85), transparent 70%);
+  overflow: hidden;
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
@@ -176,7 +175,14 @@ kbd {
   opacity: 0;
   transition: opacity 300ms var(--ease);
 }
-html[data-fx="on"] [data-glow]::after { opacity: 1; }
+.glow-edge::before {
+  content: "";
+  position: absolute; top: 0; left: 0;
+  width: 260px; height: 260px;
+  background: radial-gradient(circle at center, hsl(var(--accent-h) 90% 78% / .85), transparent 70%);
+  transform: translate3d(calc(var(--lx, -999px) - 130px), calc(var(--ly, -999px) - 130px), 0);
+}
+html[data-fx="on"] [data-glow] > .glow-edge { opacity: 1; }
 
 /* ---------- 侧边栏与目录树 ---------- */
 .sidebar {
@@ -397,7 +403,7 @@ html[data-fx="on"] [data-glow]::after { opacity: 1; }
   text-shadow: none;
   transition: transform 320ms var(--ease-spring), background-color var(--m-out) var(--ease), border-color var(--m-out) var(--ease), box-shadow 300ms var(--ease);
 }
-.search-trigger::after { inset: -1px; }
+.search-trigger > .glow-edge { inset: -1px; }
 .search-trigger .icon { transition: transform 420ms var(--ease-spring); }
 .search-trigger__text { flex: 1; min-width: 0; }
 
@@ -433,7 +439,6 @@ html[data-fx="on"] [data-glow]::after { opacity: 1; }
 
 /* ---------- 书签内容区 ---------- */
 .content {
-  /* 卡片用它作定位基准；光标相对它的位置由脚本写入 --gx / --gy */
   position: relative;
   display: flex; flex-direction: column; gap: var(--s-6);
   view-transition-name: content;
@@ -479,6 +484,7 @@ html[data-fx="on"] [data-glow]::after { opacity: 1; }
 .card {
   /* 倾斜角由脚本按光标位置写入；抬升与按压由悬停、按下状态切换 */
   --rx: 0deg; --ry: 0deg; --lift: 0px; --sc: 1;
+  --lx: -999px; --ly: -999px;
   position: relative;
   display: flex; align-items: center; gap: var(--s-3);
   height: 88px;
@@ -492,26 +498,16 @@ html[data-fx="on"] [data-glow]::after { opacity: 1; }
   transition: transform 560ms var(--ease-spring), background-color 200ms var(--ease), border-color 200ms var(--ease), box-shadow 300ms var(--ease);
 }
 .card[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
-/* 边框追光：所有卡片共用内容区上的光标坐标，减去自身位置 --cx / --cy 得到各自的光斑位置 */
-.card::before {
-  content: "";
-  position: absolute; inset: -1px;
-  padding: 1px;
-  border-radius: inherit;
-  background: radial-gradient(260px circle at calc(var(--gx, -999px) - var(--cx, 0px)) calc(var(--gy, -999px) - var(--cy, 0px)), hsl(var(--accent-h) 90% 78% / .95), transparent 70%);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  pointer-events: none;
-  opacity: var(--glow-on, 0);
-  transition: opacity 300ms var(--ease);
-}
+/* 固定纹理只移动位置，遮罩保持原位，避免每帧重新生成渐变。 */
+.card > .glow-edge { inset: -1px; }
 /* 特效层：表面光斑、扫光、水波纹都裁切在卡片圆角内 */
 .card__fx { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
 .card__fx::before {
   content: "";
-  position: absolute; inset: 0;
-  background: radial-gradient(220px circle at calc(var(--gx, -999px) - var(--cx, 0px)) calc(var(--gy, -999px) - var(--cy, 0px)), hsl(var(--accent-h) 90% 82% / .18), transparent 70%);
+  position: absolute; top: 0; left: 0;
+  width: 220px; height: 220px;
+  background: radial-gradient(circle at center, hsl(var(--accent-h) 90% 82% / .18), transparent 70%);
+  transform: translate3d(calc(var(--lx, -999px) - 110px), calc(var(--ly, -999px) - 110px), 0);
   opacity: 0;
   transition: opacity 300ms var(--ease);
 }
@@ -739,7 +735,8 @@ dialog::backdrop {
     /* 悬停期间变换跟手，离开后用默认的回弹时长复位 */
     transition-duration: 140ms, 200ms, 200ms, 300ms;
   }
-  .card:hover .card__fx::before { opacity: 1; }
+  .card:hover .card__fx::before, .card:hover > .glow-edge { opacity: 1; }
+  .card:hover .card__fx::before, .card:hover > .glow-edge::before, [data-glow]:hover > .glow-edge::before { will-change: transform; }
   .card:hover .card__fx::after { transform: translateX(340%) skewX(-18deg); transition: transform 850ms var(--ease); }
   .card:hover .card__icon { transform: scale(1.12) rotate(-5deg); }
   .card:not([aria-disabled="true"]):hover .card__go { opacity: .9; transform: none; }
@@ -841,7 +838,7 @@ html[data-dir="out"]::view-transition-new(content) { animation-name: vt-in-left;
 
 /* 关闭动态特效：去掉追光、粒子等指针特效，保留基础过渡 */
 html[data-fx="off"] .bg__particles,
-html[data-fx="off"] .card::before,
+html[data-fx="off"] .glow-edge,
 html[data-fx="off"] .card__fx::before { display: none; }
 
 /* 系统开启“减少动态效果”时：所有动画与过渡停用，内容直接呈现 */

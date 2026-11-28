@@ -1,0 +1,101 @@
+/* 数字牌使用本机字体，固定字宽避免分钟切换造成布局移动。 */
+.immersive .hero__time {
+  position: absolute;
+  top: clamp(158px, 20vh, 205px);
+  right: 0;
+  z-index: 2;
+  width: min(44%, 460px);
+  gap: 0;
+  margin: 0;
+  will-change: transform, opacity;
+  opacity: calc(1 - var(--hero-progress, 0) * .9);
+  transform: translate3d(var(--px, 0px), calc(var(--py, 0px) + var(--hero-progress, 0) * -42px), 0);
+}
+.clock-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; color: var(--muted); font-size: 12px; }
+.clock-heading__label { display: inline-flex; align-items: center; gap: 8px; }
+.clock-heading__dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.clock-heading__zone { font: 11px/1.4 "Bahnschrift", "Aptos", "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; letter-spacing: .06em; color: rgb(243 241 236 / .45); }
+.immersive .hero__clock {
+  display: grid;
+  grid-template-columns: 1fr 1fr 18px 1fr 1fr;
+  gap: 5px;
+  width: 100%;
+  height: clamp(110px, 10vw, 142px);
+  font-family: "Bahnschrift", "Aptos Display", "DIN Alternate", "Helvetica Neue", sans-serif;
+  font-size: clamp(76px, 7.6vw, 108px);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.045em;
+  line-height: 1;
+  color: #f1eee4;
+  perspective: 600px;
+}
+.hero__clock .digit {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  height: 100%;
+  border: 1px solid rgb(243 241 236 / .15);
+  border-radius: 10px;
+  background: linear-gradient(180deg, #253332 0%, #1c2929 49.5%, #142021 50%, #1c292a 100%);
+  box-shadow: 0 3px 0 #0d1718, 0 12px 20px -16px rgb(0 0 0 / .8), inset 0 1px rgb(255 255 255 / .045);
+}
+.hero__clock .digit:nth-child(n + 4) { color: var(--accent); }
+.hero__clock .digit:not(:nth-child(3))::after { content: ""; position: absolute; z-index: 2; left: 0; right: 0; top: 50%; height: 1px; background: rgb(0 0 0 / .32); box-shadow: 0 1px rgb(255 255 255 / .025); pointer-events: none; }
+.hero__clock .digit__in { display: grid; place-items: center; width: 100%; height: 100%; padding-top: .06em; padding-right: .035em; }
+.hero__clock .digit:nth-child(3) { border: 0; border-radius: 0; background: none; box-shadow: none; color: transparent; }
+.hero__clock .digit:nth-child(3)::after { content: ""; position: absolute; width: 4px; height: 4px; border-radius: 50%; left: calc(50% - 2px); top: 38%; background: var(--accent); box-shadow: 0 24px var(--accent); opacity: .7; }
+.hero__clock .digit:nth-child(3) .digit__in { animation: none; }
+.hero__clock .digit__in.is-entering { animation-name: clock-turn-in; animation-duration: 580ms; transform-origin: 50% 50%; }
+.hero__clock .digit__in.is-leaving { animation-name: clock-turn-out; animation-duration: 420ms; transform-origin: 50% 50%; }
+@keyframes clock-turn-in { from { opacity: 0; transform: translateY(-35%) rotateX(65deg); } to { opacity: 1; transform: none; } }
+@keyframes clock-turn-out { to { opacity: 0; transform: translateY(35%) rotateX(-65deg); } }
+.clock-caption { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; padding: 15px 0 18px; color: rgb(243 241 236 / .42); font-size: 11px; text-align: center; }
+.immersive .hero__seconds { width: 100%; height: 1px; opacity: .7; }
+.immersive .hero__seconds-bar { background: var(--accent); }
+.hero__time::after { content: ""; position: absolute; z-index: -1; inset: 24px -14px 16px; border-radius: 18px; background: radial-gradient(ellipse, hsl(var(--accent-h) 50% 45% / .07), transparent 70%); pointer-events: none; }
+
+/* 首屏文字和时钟共享基线；中小屏改为上下顺序。 */
+.immersive .hero__intro { font-size: clamp(44px, 4.3vw, 74px); letter-spacing: -.045em; }
+.hero__orb { top: 10%; right: -2%; width: min(44vw, 570px); opacity: .55; }
+.hero__word { opacity: .55; }
+.dock-clock { font-family: "Bahnschrift", "Aptos", "Segoe UI", sans-serif; font-weight: 500; }
+@media (min-width: 901px) and (max-width: 1200px) {
+  .immersive .hero__time { top: 42px; width: min(45%, 340px); }
+  .immersive .hero__clock { height: 90px; font-size: 66px; grid-template-columns: 1fr 1fr 12px 1fr 1fr; gap: 4px; }
+  .clock-heading { margin-bottom: 14px; font-size: 11px; }
+  .clock-caption { padding: 12px 0; font-size: 10px; }
+  .immersive .hero__intro { margin-top: 130px; font-size: 52px; }
+}
+@media (min-width: 1600px) {
+  .immersive .hero__time { right: 2%; top: 195px; }
+}
+@media (min-width: 561px) and (max-width: 900px) {
+  .immersive .hero__time { top: 40px; width: min(47%, 355px); }
+  .immersive .hero__clock { height: 105px; font-size: clamp(65px, 9.5vw, 85px); grid-template-columns: 1fr 1fr 14px 1fr 1fr; }
+  .immersive .hero__intro { margin-top: 148px; font-size: 60px; }
+}
+@media (max-width: 560px) {
+  .immersive .hero { height: auto; min-height: calc(100svh - 90px); max-height: none; padding-top: 28px; }
+  .hero__eyebrow { order: 0; }
+  .immersive .hero__greeting { order: 1; }
+  .immersive .hero__date { order: 2; }
+  .immersive .hero__time { position: relative; order: 3; top: auto; right: auto; width: 100%; margin-top: 32px; }
+  .clock-heading { margin-bottom: 14px; font-size: 11px; }
+  .immersive .hero__clock { height: clamp(90px, 27vw, 120px); font-size: clamp(64px, 19vw, 86px); grid-template-columns: 1fr 1fr 14px 1fr 1fr; gap: 4px; }
+  .hero__clock .digit { border-radius: 8px; }
+  .clock-caption { padding: 12px 0 14px; font-size: 10px; }
+  .immersive .hero__intro { order: 4; margin-top: 30px; font-size: clamp(34px, 9.5vw, 48px); }
+  .search-origin { order: 5; margin-top: 24px; }
+  .hero__bottom { order: 6; padding-top: 32px; }
+  .hero__orb { top: 30%; width: 100%; max-width: 100%; right: 0; }
+}
+@media (max-height: 760px) and (min-width: 1201px) {
+  .immersive .hero__time { top: 145px; }
+  .immersive .hero__clock { height: 118px; font-size: 88px; }
+}
+html[data-motion-mode="still"] .hero__time { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  .immersive .hero__time { opacity: 1; transform: none; }
+}

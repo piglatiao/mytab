@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-motion>
+<html lang="zh-CN" class="immersive" data-motion data-motion-mode="full">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -12,6 +12,9 @@
   <meta name="referrer" content="no-referrer">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23e8eef5' d='M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="assets/css/style.css">
+  <link rel="stylesheet" href="assets/css/immersive.css">
+  <link rel="stylesheet" href="assets/css/clock.css">
+  <link rel="stylesheet" href="assets/css/pointer.css">
   <!-- 标记脚本可用，供样式区分“有脚本/无脚本”两种状态 -->
   <script>document.documentElement.classList.add('js')</script>
 </head>
@@ -27,6 +30,9 @@
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
     <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M7 17L17 7M9 7h8v8"/></symbol>
+    <symbol id="i-replay" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.6 7.4M3 4v7h7"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z"/></symbol>
   </svg>
 
   <a class="skip-link" href="#main">跳到书签内容</a>
@@ -47,6 +53,7 @@
 
     <!-- 左侧：目录树，内容由脚本按书签文件的层级原样生成 -->
     <aside class="sidebar" id="sidebar" aria-label="书签目录" data-glow>
+      <span class="glow-edge" aria-hidden="true"></span>
       <div class="sidebar__head">
         <span class="brand">
           <svg class="brand__mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z"/></svg>
@@ -66,29 +73,68 @@
     <!-- 右侧：时钟、搜索入口与当前目录的书签 -->
     <main class="main" id="main" tabindex="-1">
 
-      <header class="topbar">
+      <header class="topbar topbar--immersive" id="topbar">
         <button class="icon-btn topbar__menu" id="menuToggle" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="打开目录" data-magnetic>
           <svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg>
+        </button>
+        <button class="dock-directory" id="directoryToggle" type="button" aria-expanded="false" aria-controls="folderPreview">
+          <svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span>目录</span>
+        </button>
+        <span class="dock-context" id="dockContext">我的书签</span>
+        <div class="search-dock" id="searchDock" aria-hidden="true"></div>
+        <time class="dock-clock" id="dockClock"></time>
+        <button class="replay-btn" id="motionReplay" type="button" aria-label="重播开场动画">
+          <svg class="icon" aria-hidden="true"><use href="#i-replay"/></svg><span>重播开场</span>
         </button>
         <button class="icon-btn" id="settingsOpen" type="button" aria-haspopup="dialog" aria-label="背景设置" data-magnetic>
           <svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg>
         </button>
       </header>
 
-      <section class="hero" data-enter aria-labelledby="greeting">
-        <div class="hero__time" aria-hidden="true">
-          <time class="hero__clock" id="clock">--:--</time>
-          <span class="hero__seconds"><span class="hero__seconds-bar" id="seconds"></span></span>
+      <section class="hero" id="hero" data-enter aria-labelledby="greeting">
+        <div class="hero__eyebrow"><span class="signal-dot" aria-hidden="true"></span>私人收藏 · 随时抵达</div>
+        <div class="hero__time">
+          <div class="clock-heading"><span class="clock-heading__label"><span class="clock-heading__dot" aria-hidden="true"></span>本地时间</span><span class="clock-heading__zone" id="clockZone"></span></div>
+          <time class="hero__clock" id="clock" aria-label="本地时间">--:--</time>
+          <div class="clock-caption" aria-hidden="true"><span>小时</span><span>分钟</span></div>
+          <span class="hero__seconds" aria-hidden="true"><span class="hero__seconds-bar" id="seconds"></span></span>
         </div>
         <h1 class="hero__greeting" id="greeting">我的书签</h1>
         <p class="hero__date" id="date"></p>
+        <p class="hero__intro">值得留住的，<br><span>都在这里。</span></p>
+        <div class="search-origin" id="searchOrigin">
         <button class="search-trigger" id="searchOpen" type="button" aria-haspopup="dialog" data-glow>
+          <span class="glow-edge" aria-hidden="true"></span>
           <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
           <span class="search-trigger__text">搜索书签</span>
           <kbd class="search-trigger__key">Ctrl K</kbd>
         </button>
+        </div>
+        <div class="hero__bottom">
+          <a class="hero__explore" href="#library">探索收藏 <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+          <span class="hero__index" id="heroIndex">正在整理收藏…</span>
+        </div>
+        <div class="hero__orb" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="hero__word" aria-hidden="true">COLLECTION</div>
       </section>
 
+      <section class="marquee" id="marquee" aria-label="收藏速览" hidden>
+        <header class="marquee__head">
+          <p>灵感，从这里连接</p>
+          <button class="marquee__pause" id="marqueePause" type="button" aria-pressed="false" aria-label="暂停流动">
+            <svg class="icon" aria-hidden="true"><use href="#i-pause"/></svg><span>暂停流动</span>
+          </button>
+        </header>
+        <div class="marquee__lane"><div class="marquee__track" id="marqueeTrackA"></div></div>
+        <div class="marquee__lane"><div class="marquee__track marquee__track--reverse" id="marqueeTrackB"></div></div>
+      </section>
+
+      <section class="library" id="library" aria-labelledby="libraryTitle">
+      <header class="library__intro">
+        <span class="section-kicker">我的书签库</span>
+        <h2 id="libraryTitle">你的世界，<em>一触即达。</em></h2>
+        <p>每一次收藏，都有下次相遇。</p>
+      </header>
       <nav class="crumbs" id="crumbs" aria-label="当前位置"></nav>
 
       <!-- 书签内容区：分组与卡片由脚本渲染，顺序与书签文件一致 -->
@@ -103,9 +149,17 @@
         </button>
         <input id="importInput" type="file" accept=".html,.htm,text/html" hidden>
       </div>
+      </section>
 
     </main>
   </div>
+
+  <aside class="folder-preview" id="folderPreview" aria-label="目录预览" hidden>
+    <header class="folder-preview__head"><h2 id="previewTitle"></h2><span id="previewCount"></span></header>
+    <div class="preview-folders" id="previewFolders"></div>
+    <div class="preview-links" id="previewLinks"></div>
+    <button class="preview-enter" id="previewEnter" type="button">进入目录 <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+  </aside>
 
   <!-- 搜索面板 -->
   <dialog class="palette" id="searchDialog" aria-label="搜索书签">
@@ -113,6 +167,7 @@
       <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
       <input class="palette__input" id="searchInput" type="search" placeholder="输入标题或域名" autocomplete="off" spellcheck="false"
              role="combobox" aria-expanded="false" aria-controls="searchResults" aria-autocomplete="list" aria-label="搜索书签">
+      <button class="icon-btn" id="searchClear" type="button" aria-label="清空搜索"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
       <kbd class="palette__key">Esc</kbd>
     </div>
     <div class="palette__scroll">
@@ -120,11 +175,12 @@
       <ul class="palette__results" id="searchResults" role="listbox" aria-label="搜索结果"></ul>
     </div>
     <p class="palette__empty" id="searchEmpty" hidden>没有匹配的书签</p>
+    <footer class="palette__foot"><span id="searchSummary" role="status"></span><button class="btn" id="searchMore" type="button" hidden>显示更多</button><span class="palette__hint">↑↓ 选择 · Enter 打开</span></footer>
   </dialog>
 
   <!-- 背景设置面板 -->
   <dialog class="settings" id="settingsDialog" aria-labelledby="settingsTitle">
-    <form class="settings__form" method="dialog">
+    <form class="settings__form" method="dialog" novalidate>
       <header class="settings__head">
         <h2 class="settings__title" id="settingsTitle">背景设置</h2>
         <button class="icon-btn" type="submit" aria-label="关闭设置">
@@ -162,6 +218,15 @@
         <span class="switch__track" aria-hidden="true"></span>
         <span class="switch__label">氛围流光</span>
       </label>
+
+      <div class="field">
+        <label class="field__label" for="motionMode">动态体验</label>
+        <select class="field__input" id="motionMode">
+          <option value="full">完整 · 沉浸式空间</option>
+          <option value="light">轻量 · 流畅浏览</option>
+          <option value="still">静态 · 专注内容</option>
+        </select>
+      </div>
 
       <label class="switch" for="fxToggle">
         <input class="switch__input" id="fxToggle" type="checkbox" checked>
@@ -211,6 +276,7 @@
   <!-- 一张书签卡片：特效层（光斑、扫光、水波纹）+ 图标 + 标题 + 域名 + 角标箭头 -->
   <template id="tplCard">
     <a class="card" target="_blank" rel="noopener noreferrer">
+      <span class="glow-edge" aria-hidden="true"></span>
       <span class="card__fx" aria-hidden="true"></span>
       <span class="card__icon" aria-hidden="true">
         <img class="card__img" alt="" width="32" height="32" decoding="async" hidden>
@@ -242,6 +308,9 @@
     <p class="noscript">此页面需要启用 JavaScript 才能读取并显示书签。</p>
   </noscript>
 
+  <script src="assets/js/directory-explorer.js" defer></script>
+  <script src="assets/js/immersive-controller.js" defer></script>
+  <script src="assets/js/pointer-controller.js" defer></script>
   <script src="assets/js/app.js" defer></script>
 </body>
 </html>

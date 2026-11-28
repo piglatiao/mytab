@@ -20,6 +20,8 @@
   // 光标位置与特效开关：背景流光、粒子、卡片追光共用
   const pointer = { x: window.innerWidth / 2, y: window.innerHeight / 2, inside: false };
   let fxOn = false;
+  let motionMode = 'full';
+  let overlayActive = false;
 
   const tree = $('tree');
   const content = $('content');
@@ -41,6 +43,19 @@
   let current = [];     // 当前目录的索引路径，如 [3, 0] 表示第 4 个一级目录下的第 1 项
   let results = [];     // 当前搜索结果
   let activeResult = -1;
+  let resultLimit = MAX_RESULTS;
+  let resultQuery = '';
+  let searchTrigger = null;
+  let searchOrigin = null;
+  let searchAnimation = null;
+  let searchComposing = false;
+  const drawerMedia = window.matchMedia('(max-width: 900px)');
+  let drawerReturn = null;
+  let drawerOverflow = '';
+
+  function motionEnabled() {
+    return motionMode !== 'still' && !reduceMotion.matches;
+  }
 
   // ============================================================
   // 本地存储
@@ -60,9 +75,14 @@
    * 在 kv 表上执行一次读写，事务完成后才返回结果
    * @param {IDBTransactionMode} mode 读写模式
    * @param {(store: IDBObjectStore) => IDBRequest} run 具体操作
+   * @param {() => boolean} [isCurrent] 写事务创建前确认请求仍然有效
    */
-  async function idb(mode, run) {
+  async function idb(mode, run, isCurrent) {
     const db = await openDb();
+    if (isCurrent && !isCurrent()) {
+      db.close();
+      throw new Error('stale');
+    }
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORE, mode);
       const req = run(tx.objectStore(STORE));
@@ -71,8 +91,8 @@
     });
   }
   const idbGet = (key) => idb('readonly', (s) => s.get(key));
-  const idbSet = (key, value) => idb('readwrite', (s) => s.put(value, key));
-  const idbDel = (key) => idb('readwrite', (s) => s.delete(key));
+  const idbSet = (key, value, isCurrent) => idb('readwrite', (s) => s.put(value, key), isCurrent);
+  const idbDel = (key, isCurrent) => idb('readwrite', (s) => s.delete(key), isCurrent);
 
   // ============================================================
   // 书签解析
@@ -335,19 +355,7 @@
     content.appendChild(head);
     fillFolder(content, folder, current, 3);
     renderCrumbs();
-    layoutCards();
     armReveal();
-  }
-
-  /** 记录每张卡片在内容区内的位置，边框追光据此算出各自的光斑位置 */
-  function layoutCards() {
-    const cards = Array.from(content.querySelectorAll('.card'));
-    // 先统一读取再统一写入，避免反复触发布局计算
-    const spots = cards.map((card) => [card.offsetLeft, card.offsetTop]);
-    cards.forEach((card, i) => {
-      card.style.setProperty('--cx', spots[i][0] + 'px');
-      card.style.setProperty('--cy', spots[i][1] + 'px');
-    });
   }
 
   // 卡片与分组标题进入视野时才播放入场动画，同一批按顺序错开
@@ -360,7 +368,7 @@
   }, { rootMargin: '0px 0px -5% 0px' }) : null;
 
   function armReveal() {
-    if (!revealer || reduceMotion.matches) return;
+    if (!revealer || !motionEnabled()) return;
     revealer.disconnect();
     content.querySelectorAll('.card, .group__head').forEach((el) => {
       el.classList.add('reveal');
@@ -386,10 +394,11 @@
     const update = () => {
       renderContent();
       syncTree();
+      document.dispatchEvent(new CustomEvent('tab:view', { detail: { path: current.join('/'), name: getFolder(current).name } }));
       // 页面已滚过面包屑时，回到内容开头
       if (crumbs.getBoundingClientRect().top < 0) crumbs.scrollIntoView();
     };
-    if (animate && document.startViewTransition && !reduceMotion.matches) document.startViewTransition(update);
+    if (animate && document.startViewTransition && motionEnabled()) document.startViewTransition(update);
     else update();
   }
 
@@ -438,12 +447,13 @@
     countUp(dirs, folderCount);
     document.querySelector('.search-trigger__text').textContent = '搜索 ' + links.length + ' 个书签';
     state.hidden = true;
+    document.dispatchEvent(new CustomEvent('tab:ready', { detail: { root: root, links: links } }));
     return true;
   }
 
   /** 数字从 0 滚动到目标值 */
   function countUp(el, to) {
-    if (reduceMotion.matches) {
+    if (!motionEnabled()) {
       el.textContent = to;
       return;
     }
@@ -484,8 +494,14 @@
   // 搜索
   // ============================================================
 
-  function renderResults(query) {
+  /** 按查询渲染结果；追加时保留当前焦点与已显示条目。 */
+  function renderResults(query, append) {
     const text = query.trim().toLowerCase();
+    if (!append || text !== resultQuery) {
+      resultLimit = MAX_RESULTS;
+      append = false;
+    }
+    resultQuery = text;
     const tokens = text.split(/\s+/).filter(Boolean);
     let list = links;
     if (tokens.length) {
@@ -499,21 +515,27 @@
         .sort((a, b) => a.r - b.r || a.i - b.i)
         .map((o) => o.x);
     }
-    results = list.slice(0, MAX_RESULTS);
-    searchResults.textContent = '';
+    const previousCount = append ? results.length : 0;
+    results = list.slice(0, resultLimit);
+    if (!append) searchResults.textContent = '';
     results.forEach((item, i) => {
+      if (i < previousCount) return;
       const li = $('tplResult').content.firstElementChild.cloneNode(true);
       li.id = 'result-' + i;
       li.dataset.index = i;
-      li.style.setProperty('--i', i);
+      li.style.setProperty('--i', Math.min(i, 12));
       fillIcon(li, item.link);
       markText(li.querySelector('.result__title'), item.link.title, tokens);
       li.querySelector('.result__path').textContent = (item.path ? item.path + ' · ' : '') + item.link.host;
       searchResults.appendChild(li);
     });
     $('searchEmpty').hidden = results.length > 0;
+    $('searchSummary').textContent = list.length ? '共 ' + list.length + ' 个结果 · 已显示 ' + results.length + ' 个' : '没有找到匹配的书签';
+    $('searchMore').hidden = results.length >= list.length;
+    $('searchMore').textContent = '再显示 ' + Math.min(MAX_RESULTS, list.length - results.length) + ' 个结果';
+    $('searchClear').hidden = !query;
     searchInput.setAttribute('aria-expanded', String(results.length > 0));
-    setActiveResult(results.length ? 0 : -1);
+    if (!append) setActiveResult(results.length ? 0 : -1);
   }
 
   /** 把文字写入元素，并把命中的关键词用 <mark> 标出 */
@@ -564,10 +586,61 @@
     }
   }
 
-  /** 播放关闭动画，动画结束（或超时）后才真正关闭面板 */
-  function closeDialog(dialog) {
+  /** 搜索从触发入口展开或收回；中断时只复位，不继续后续动画。 */
+  async function animateSearch(closing) {
+    let interrupted = null;
+    if (closing && searchAnimation) {
+      const style = getComputedStyle(searchDialog);
+      interrupted = { transform: style.transform, clipPath: style.clipPath, opacity: style.opacity };
+    }
+    if (searchAnimation) searchAnimation.cancel();
+    if (!motionEnabled() || !searchDialog.animate || !searchOrigin) return;
+    const box = searchDialog.getBoundingClientRect();
+    let origin = searchOrigin;
+    if (closing && searchTrigger && searchTrigger.isConnected) {
+      const currentBox = searchTrigger.getBoundingClientRect();
+      if (currentBox.bottom > 0 && currentBox.top < window.innerHeight && currentBox.width) origin = currentBox;
+    }
+    const folded = {
+      transform: 'translate(' + (origin.left - box.left) + 'px,' + (origin.top - box.top) + 'px) scale(' + (origin.width / box.width) + ',' + (origin.height / box.height) + ')',
+      clipPath: 'inset(0 round 28px)', opacity: .25
+    };
+    const unfolded = { transform: 'translate(0,0) scale(1)', clipPath: 'inset(0 round 22px)', opacity: 1 };
+    searchDialog.style.transformOrigin = 'top left';
+    const animation = searchDialog.animate(closing ? [interrupted || unfolded, folded] : [folded, unfolded], {
+      duration: motionMode === 'light' ? 180 : closing ? 280 : 520,
+      easing: 'cubic-bezier(.22,1,.36,1)', fill: 'both'
+    });
+    searchAnimation = animation;
+    let timer;
+    try {
+      await Promise.race([
+        animation.finished,
+        new Promise((resolve, reject) => { timer = setTimeout(() => reject(new Error('timeout')), 900); })
+      ]);
+    } finally {
+      clearTimeout(timer);
+      if (searchAnimation === animation) {
+        animation.cancel();
+        searchAnimation = null;
+        searchDialog.style.removeProperty('transform-origin');
+      }
+    }
+  }
+
+  /** 等待退出动画完成后关闭面板；动画失败时直接清理面板状态。 */
+  async function closeDialog(dialog) {
     if (!dialog.open || dialog.classList.contains('is-closing')) return;
-    if (reduceMotion.matches) {
+    if (dialog === searchDialog) {
+      dialog.classList.add('is-closing');
+      try { await animateSearch(true); } catch (e) { /* 中断或超时后直接复位 */ }
+      dialog.close();
+      dialog.classList.remove('is-closing');
+      dialog.style.removeProperty('animation');
+      if (searchTrigger && searchTrigger.isConnected) searchTrigger.focus({ preventScroll: true });
+      return;
+    }
+    if (!motionEnabled()) {
       dialog.close();
       return;
     }
@@ -591,14 +664,22 @@
     closeDialog(searchDialog);
   }
 
-  function openSearch() {
+  /** 从指定按钮打开搜索，快捷键调用时使用当前可见的搜索入口。 */
+  function openSearch(trigger) {
     if (!root || searchDialog.open || settingsDialog.open) return;
+    if (sidebar.classList.contains('is-open')) setDrawer(false);
+    searchTrigger = trigger instanceof HTMLElement ? trigger : $('searchOpen');
+    searchOrigin = searchTrigger.getBoundingClientRect();
     searchInput.value = '';
     activeResult = -1;
     // 先打开面板再渲染，结果才有尺寸，高亮条才能定位
+    searchDialog.style.animation = 'none';
     searchDialog.showModal();
+    setOverlay(true);
     searchResults.classList.add('is-fresh');
     renderResults('');
+    searchInput.focus({ preventScroll: true });
+    animateSearch(false).catch(() => {});
   }
 
   // ============================================================
@@ -606,6 +687,7 @@
   // ============================================================
 
   const layers = [$('bgImage'), $('bgImageNext')];
+  const layerAnimations = [null, null];
   let activeLayer = 0;     // 当前显示的图片层
   let swapToken = 0;       // 换图序号，连续换图时只让最后一次收尾
   let bgRequest = 0;       // 背景请求序号，丢弃过期的加载结果
@@ -614,9 +696,16 @@
   const settings = Object.assign({ mode: 'default', url: '', blur: 0, dim: 40, ambient: true, fx: true }, (function () {
     try { return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch (e) { return {}; }
   })());
+  if (!['full', 'light', 'still'].includes(settings.motion)) settings.motion = settings.fx === false ? 'still' : 'full';
+  motionMode = settings.motion;
 
   function saveSettings() {
-    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) { /* 无痕模式下可能无法保存 */ }
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+      return true;
+    } catch (e) {
+      return false;
+    }
   }
 
   function setMsg(text, isError) {
@@ -699,24 +788,56 @@
   }
 
   /** 把已加载成功的图片换成背景：淡入的同时从光标位置圆形扩散揭开 */
-  function showImage(src) {
-    const next = layers[1 - activeLayer];
+  async function showImage(src) {
+    const token = ++swapToken;
+    const previousIndex = activeLayer;
+    const nextIndex = 1 - activeLayer;
+    layerAnimations.forEach((animation) => { if (animation) animation.cancel(); });
+    layerAnimations.fill(null);
+    const next = layers[nextIndex];
     const prev = layers[activeLayer];
+    next.style.transition = 'none';
     next.style.backgroundImage = 'url(' + JSON.stringify(src) + ')';
     next.style.zIndex = '2';
     prev.style.zIndex = '1';
     next.classList.add('is-visible');
-    if (fxOn && next.animate) {
-      const at = ' at ' + Math.round(pointer.x) + 'px ' + Math.round(pointer.y) + 'px)';
-      next.animate([{ clipPath: 'circle(0%' + at }, { clipPath: 'circle(150%' + at }], { duration: 1100, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+    activeLayer = nextIndex;
+    let animation = null;
+    let timer;
+    let completed = false;
+    try {
+      if (motionEnabled() && next.animate) {
+        const at = ' at ' + Math.round(pointer.x) + 'px ' + Math.round(pointer.y) + 'px)';
+        animation = next.animate([
+          { clipPath: 'circle(0%' + at, opacity: 0 },
+          { clipPath: 'circle(150%' + at, opacity: 1 }
+        ], { duration: motionMode === 'light' ? 360 : 1100, easing: 'cubic-bezier(.22, 1, .36, 1)', fill: 'both' });
+        layerAnimations[nextIndex] = animation;
+        await Promise.race([
+          animation.finished,
+          new Promise((resolve, reject) => { timer = setTimeout(() => reject(new Error('timeout')), 1800); })
+        ]);
+      }
+      completed = true;
+    } catch (e) { /* 被新请求取代或动画失败时只清理当前状态 */ }
+    finally {
+      clearTimeout(timer);
+      if (token === swapToken) {
+        if (animation) animation.cancel();
+        layerAnimations[nextIndex] = null;
+        next.style.removeProperty('transition');
+        if (completed) {
+          prev.classList.remove('is-visible');
+          prev.style.backgroundImage = '';
+        } else {
+          next.classList.remove('is-visible');
+          next.style.backgroundImage = '';
+          activeLayer = previousIndex;
+        }
+        prev.style.removeProperty('transition');
+      }
     }
-    activeLayer = 1 - activeLayer;
-    const token = ++swapToken;
-    setTimeout(() => {
-      if (token !== swapToken) return;
-      prev.classList.remove('is-visible');
-      prev.style.backgroundImage = '';
-    }, 1200);
+    return completed && token === swapToken;
   }
 
   /** 记录新的上传图片临时地址，并在淡入结束后释放旧地址 */
@@ -744,6 +865,7 @@
       img = await loadImage(url.href, true);
     } catch (e) {
       // 对方不允许跨域读取时，退回普通方式加载（能显示，但无法取色）
+      if (request !== bgRequest) return;
       try {
         img = await loadImage(url.href, false);
       } catch (e2) {
@@ -752,14 +874,19 @@
       }
     }
     if (request !== bgRequest) return;
-    showImage(url.href);
+    const displayed = await showImage(url.href);
+    if (request !== bgRequest) return;
+    if (!displayed) {
+      setMsg('背景切换未完成，请重试。', true);
+      return;
+    }
     keepObjectUrl('');
     setAccent(pickHue(img));
     settings.mode = 'url';
     settings.url = url.href;
-    saveSettings();
-    idbDel('bg').catch(() => {});
-    setMsg('背景已更新。');
+    const saved = saveSettings();
+    if (saved) idbDel('bg', () => request === bgRequest).catch(() => {});
+    setMsg(saved ? '背景已更新并保存。' : '背景已更新，但浏览器未能保存设置，重新打开后可能无法恢复。', !saved);
   }
 
   /**
@@ -781,7 +908,11 @@
     let img;
     try {
       img = await loadImage(url, false);
-      await idbSet('bg', file);
+      if (request !== bgRequest) {
+        URL.revokeObjectURL(url);
+        return;
+      }
+      await idbSet('bg', file, () => request === bgRequest);
     } catch (e) {
       URL.revokeObjectURL(url);
       if (request === bgRequest) {
@@ -793,19 +924,30 @@
       URL.revokeObjectURL(url);
       return;
     }
-    showImage(url);
+    const displayed = await showImage(url);
+    if (request !== bgRequest || !displayed) {
+      URL.revokeObjectURL(url);
+      if (request === bgRequest) setMsg('背景切换未完成，请重试。', true);
+      return;
+    }
     keepObjectUrl(url);
     setAccent(pickHue(img));
     settings.mode = 'upload';
     settings.url = '';
-    saveSettings();
-    setMsg('背景已更新。');
+    const saved = saveSettings();
+    setMsg(saved ? '背景已更新并保存。' : '图片已保存，但浏览器未能保存背景设置，重新打开后可能无法恢复。', !saved);
   }
 
   function resetBackground() {
-    bgRequest++;
+    const request = ++bgRequest;
     swapToken++;
-    layers.forEach((layer) => layer.classList.remove('is-visible'));
+    layerAnimations.forEach((animation) => { if (animation) animation.cancel(); });
+    layerAnimations.fill(null);
+    layers.forEach((layer) => {
+      layer.classList.remove('is-visible');
+      layer.style.backgroundImage = '';
+      layer.style.removeProperty('transition');
+    });
     keepObjectUrl('');
     setAccent(null);
     settings.mode = 'default';
@@ -813,28 +955,30 @@
     settings.blur = 0;
     settings.dim = 40;
     applyAdjust();
-    saveSettings();
-    idbDel('bg').catch(() => {});
+    const saved = saveSettings();
+    if (saved) idbDel('bg', () => request === bgRequest).catch(() => {});
     bgUrl.value = '';
-    setMsg('已恢复默认背景。');
+    setMsg(saved ? '已恢复默认背景。' : '已恢复默认背景，但浏览器未能保存设置。', !saved);
   }
 
   /** 页面打开时恢复上次保存的背景 */
   async function restoreBackground() {
     if (settings.mode === 'url' && settings.url) {
       bgUrl.value = settings.url;
-      await applyUrl(settings.url);
+      const pending = applyUrl(settings.url);
+      const request = bgRequest;
+      await pending;
       // 加载失败的提示保留，打开设置面板时能看到原因
-      if (!bgMsg.classList.contains('is-error')) setMsg('');
+      if (request === bgRequest && !bgMsg.classList.contains('is-error')) setMsg('');
     } else if (settings.mode === 'upload') {
       const request = ++bgRequest;
       const file = await idbGet('bg').catch(() => null);
-      if (!file) return;
+      if (!file || request !== bgRequest) return;
       const url = URL.createObjectURL(file);
       try {
         const img = await loadImage(url, false);
         if (request !== bgRequest) throw new Error('stale');
-        showImage(url);
+        if (!await showImage(url) || request !== bgRequest) throw new Error('stale');
         keepObjectUrl(url);
         setAccent(pickHue(img));
       } catch (e) {
@@ -894,8 +1038,8 @@
 
     function frame(time) {
       raf = requestAnimationFrame(frame);
-      // 限制在约 30 帧，流光移动很慢，不需要更高帧率
-      if (time - last < 33) return;
+      // 完整档约 30 帧、轻量档约 15 帧，避免持续占用高刷新率设备
+      if (time - last < (motionMode === 'light' ? 66 : 33)) return;
       last = time;
       draw(time);
     }
@@ -911,7 +1055,8 @@
       resize();
       draw(0);
       // 系统要求减少动态效果时只画一帧静止画面
-      if (!reduceMotion.matches) raf = requestAnimationFrame(frame);
+      last = 0;
+      if (motionEnabled() && !document.hidden && !overlayActive) raf = requestAnimationFrame(frame);
     }
 
     window.addEventListener('resize', () => {
@@ -923,6 +1068,11 @@
     return {
       start: start,
       stop: function () { stop(); canvas.hidden = true; },
+      pause: function (paused) {
+        stop();
+        last = 0;
+        if (!paused && !canvas.hidden && motionEnabled() && !document.hidden) raf = requestAnimationFrame(frame);
+      },
       setHue: function (value) { hue = value; if (!canvas.hidden) draw(last); }
     };
   })();
@@ -941,6 +1091,7 @@
     let hue = DEFAULT_HUE;
     let list = [];
     let bursts = [];
+    let lastTime = 0;
 
     /** 生成一个星点：depth 越大越近，越亮、越大、移动越快 */
     function spawn() {
@@ -954,19 +1105,21 @@
     }
 
     function resize() {
-      const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
+      const ratio = Math.min(window.devicePixelRatio || 1, 1);
       w = window.innerWidth;
       h = window.innerHeight;
       canvas.width = Math.round(w * ratio);
       canvas.height = Math.round(h * ratio);
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       // 数量随屏幕面积变化，手机上只有十几个
-      const want = Math.round(Math.min(90, (w * h) / 20000));
+      const want = Math.round(Math.min(90, (w * h) / 20000) * (motionMode === 'light' ? .45 : 1));
       while (list.length < want) list.push(spawn());
       list.length = want;
     }
 
     function draw(time) {
+      const delta = lastTime ? Math.min(3, (time - lastTime) / (1000 / 60)) : 1;
+      lastTime = time;
       ctx.clearRect(0, 0, w, h);
       // 冲击波：一圈向外扩散并淡出的光环
       for (let i = bursts.length - 1; i >= 0; i--) {
@@ -988,26 +1141,26 @@
         // 躲开光标
         if (near < 19600 && near > 1) {
           const dist = Math.sqrt(near), force = (1 - dist / 140) * .6;
-          p.ex += dx / dist * force;
-          p.ey += dy / dist * force;
+          p.ex += dx / dist * force * delta;
+          p.ey += dy / dist * force * delta;
         }
         // 被冲击波推开
         for (const burst of bursts) {
           const bx = p.x - burst.x, by = p.y - burst.y, dist = Math.sqrt(bx * bx + by * by) || 1;
           if (Math.abs(dist - burst.radius) < 40) {
             const force = (1 - burst.p) * 1.2;
-            p.ex += bx / dist * force;
-            p.ey += by / dist * force;
+            p.ex += bx / dist * force * delta;
+            p.ey += by / dist * force * delta;
           }
         }
-        p.ex *= .92;
-        p.ey *= .92;
-        p.x += p.vx + p.ex;
-        p.y += p.vy + p.ey;
+        p.ex *= Math.pow(.92, delta);
+        p.ey *= Math.pow(.92, delta);
+        p.x += (p.vx + p.ex) * delta;
+        p.y += (p.vy + p.ey) * delta;
         if (p.x < -10) p.x = w + 10; else if (p.x > w + 10) p.x = -10;
         if (p.y < -10) p.y = h + 10; else if (p.y > h + 10) p.y = -10;
 
-        for (let j = i + 1; j < list.length; j++) {
+        for (let j = i + 1; motionMode !== 'light' && j < list.length; j++) {
           const q = list[j];
           const gap = (p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y);
           if (gap > LINK) continue;
@@ -1034,7 +1187,8 @@
     return {
       resize: resize,
       draw: draw,
-      clear: function () { ctx.clearRect(0, 0, w, h); },
+      clear: function () { ctx.clearRect(0, 0, w, h); lastTime = 0; bursts = []; },
+      resetTime: function () { lastTime = 0; },
       setHue: function (value) { hue = value; },
       burst: function (x, y) {
         bursts.push({ x: x, y: y, t: performance.now(), p: 0, radius: 16 });
@@ -1050,38 +1204,42 @@
   const fx = (function () {
     const bg = document.querySelector('.bg');
     const heroTime = document.querySelector('.hero__time');
-    const glowEls = Array.from(document.querySelectorAll('[data-glow]'));
     let raf = 0;
     let queued = false;
     let parX = 0, parY = 0;
+    let lastTime = 0;
+    let lastDraw = 0;
     let tilted = null;   // 当前被倾斜的卡片
     let pulled = null;   // 当前被磁吸的按钮
+    let lit = null;      // 当前指针所在的追光控件
 
     /** 让倾斜的卡片、被吸住的按钮回到原位 */
     function release() {
-      if (tilted) { tilted.style.removeProperty('--rx'); tilted.style.removeProperty('--ry'); }
+      if (tilted) {
+        ['--rx', '--ry', '--lx', '--ly'].forEach((name) => tilted.style.removeProperty(name));
+      }
       if (pulled) { pulled.style.removeProperty('--tx'); pulled.style.removeProperty('--ty'); }
-      tilted = pulled = null;
+      if (lit) { lit.style.removeProperty('--lx'); lit.style.removeProperty('--ly'); }
+      tilted = pulled = lit = null;
     }
 
     /** 光标移动或页面滚动后，在下一帧统一更新各处的光标坐标 */
     function paint() {
       queued = false;
-      if (!fxOn || !pointer.inside) return;
+      if (!fxOn || !pointer.inside || overlayActive) return;
       // 先读取所有位置，再统一写入
-      const box = content.getBoundingClientRect();
-      const glowBoxes = glowEls.map((el) => el.getBoundingClientRect());
+      const glowBox = lit && lit.getBoundingClientRect();
       const tiltBox = tilted && tilted.getBoundingClientRect();
       const pullBox = pulled && pulled.getBoundingClientRect();
-      content.style.setProperty('--gx', (pointer.x - box.left).toFixed(1) + 'px');
-      content.style.setProperty('--gy', (pointer.y - box.top).toFixed(1) + 'px');
-      glowEls.forEach((el, i) => {
-        el.style.setProperty('--lx', (pointer.x - glowBoxes[i].left).toFixed(1) + 'px');
-        el.style.setProperty('--ly', (pointer.y - glowBoxes[i].top).toFixed(1) + 'px');
-      });
-      if (tiltBox) {
+      if (glowBox && glowBox.bottom > 0 && glowBox.top < window.innerHeight) {
+        lit.style.setProperty('--lx', (pointer.x - glowBox.left).toFixed(1) + 'px');
+        lit.style.setProperty('--ly', (pointer.y - glowBox.top).toFixed(1) + 'px');
+      }
+      if (tiltBox && tiltBox.bottom > 0 && tiltBox.top < window.innerHeight) {
         const px = Math.max(-.5, Math.min(.5, (pointer.x - tiltBox.left) / tiltBox.width - .5));
         const py = Math.max(-.5, Math.min(.5, (pointer.y - tiltBox.top) / tiltBox.height - .5));
+        tilted.style.setProperty('--lx', (pointer.x - tiltBox.left).toFixed(1) + 'px');
+        tilted.style.setProperty('--ly', (pointer.y - tiltBox.top).toFixed(1) + 'px');
         tilted.style.setProperty('--rx', (py * -12).toFixed(2) + 'deg');
         tilted.style.setProperty('--ry', (px * 9).toFixed(2) + 'deg');
       }
@@ -1092,7 +1250,7 @@
     }
 
     function queue() {
-      if (queued || !fxOn) return;
+      if (queued || !fxOn || overlayActive || (!tilted && !pulled && !lit)) return;
       queued = true;
       requestAnimationFrame(paint);
     }
@@ -1100,12 +1258,19 @@
     /** 每帧：背景与时钟的视差缓动，以及粒子绘制 */
     function loop(time) {
       raf = requestAnimationFrame(loop);
+      const interval = 1000 / 60;
+      if (lastDraw && time - lastDraw < interval - .5) return;
+      lastDraw = time - ((time - (lastDraw || time)) % interval);
+      const delta = lastTime ? Math.min(3, (time - lastTime) / (1000 / 60)) : 1;
+      const ease = 1 - Math.pow(.94, delta);
+      lastTime = time;
       if (finePointer.matches) {
-        const tx = pointer.inside ? (pointer.x / window.innerWidth - .5) * -28 : 0;
-        const ty = pointer.inside ? (pointer.y / window.innerHeight - .5) * -18 : 0;
+        const strength = motionMode === 'light' ? .3 : 1;
+        const tx = pointer.inside ? (pointer.x / window.innerWidth - .5) * -28 * strength : 0;
+        const ty = pointer.inside ? (pointer.y / window.innerHeight - .5) * -18 * strength : 0;
         if (Math.abs(tx - parX) > .05 || Math.abs(ty - parY) > .05) {
-          parX += (tx - parX) * .06;
-          parY += (ty - parY) * .06;
+          parX += (tx - parX) * ease;
+          parY += (ty - parY) * ease;
           bg.style.setProperty('--par-x', parX.toFixed(2) + 'px');
           bg.style.setProperty('--par-y', parY.toFixed(2) + 'px');
           // 时钟向相反方向微移，与背景拉开前后层次
@@ -1133,54 +1298,53 @@
       if (e.pointerType === 'touch') return;
       pointer.x = e.clientX;
       pointer.y = e.clientY;
-      if (!pointer.inside) {
-        pointer.inside = true;
-        content.style.setProperty('--glow-on', '1');
-      }
+      pointer.inside = true;
       queue();
     }, { passive: true });
 
     document.addEventListener('pointerover', (e) => {
-      if (!fxOn || !finePointer.matches || !(e.target instanceof Element)) return;
+      if (!fxOn || overlayActive || !finePointer.matches || !(e.target instanceof Element)) return;
       const card = e.target.closest('.card:not([aria-disabled="true"])');
       const magnet = e.target.closest('[data-magnetic]');
-      if (card !== tilted || magnet !== pulled) {
+      const glow = e.target.closest('[data-glow]');
+      if (card !== tilted || magnet !== pulled || glow !== lit) {
         release();
         tilted = card;
         pulled = magnet;
+        lit = glow;
       }
       queue();
     });
 
     document.documentElement.addEventListener('pointerleave', () => {
       pointer.inside = false;
-      content.style.setProperty('--glow-on', '0');
-      glowEls.forEach((el) => { el.style.setProperty('--lx', '-999px'); el.style.setProperty('--ly', '-999px'); });
       release();
     });
 
     document.addEventListener('pointerdown', (e) => {
-      if (reduceMotion.matches || !(e.target instanceof Element)) return;
+      if (!motionEnabled() || !(e.target instanceof Element)) return;
       const target = e.target.closest('.card:not([aria-disabled="true"]), .btn');
       if (target) ripple(target, e);
-      if (fxOn) particles.burst(e.clientX, e.clientY);
+      if (fxOn && !overlayActive) particles.burst(e.clientX, e.clientY);
     });
 
     window.addEventListener('scroll', queue, { passive: true });
     window.addEventListener('resize', () => {
       if (fxOn) particles.resize();
-      if (root) layoutCards();
     });
 
     return {
       /** 开启或关闭全部动态特效；系统要求减少动态效果时始终关闭 */
       set: function (on) {
-        fxOn = on && !reduceMotion.matches;
+        fxOn = on && motionEnabled() && !document.hidden;
         document.documentElement.dataset.fx = fxOn ? 'on' : 'off';
         cancelAnimationFrame(raf);
+        lastTime = lastDraw = 0;
+        particles.resetTime();
         if (fxOn) {
           particles.resize();
-          raf = requestAnimationFrame(loop);
+          if (overlayActive) particles.draw(performance.now());
+          else raf = requestAnimationFrame(loop);
           return;
         }
         release();
@@ -1188,9 +1352,41 @@
         parX = parY = 0;
         ['--par-x', '--par-y'].forEach((name) => bg.style.removeProperty(name));
         ['--px', '--py'].forEach((name) => heroTime.style.removeProperty(name));
+      },
+      pause: function (paused) {
+        cancelAnimationFrame(raf);
+        lastTime = lastDraw = 0;
+        particles.resetTime();
+        if (!paused && fxOn) raf = requestAnimationFrame(loop);
       }
     };
   })();
+
+  /** 弹窗遮罩下保留画布最后一帧，关闭后再恢复环境动态。 */
+  function setOverlay(open) {
+    overlayActive = open;
+    if (open) document.documentElement.dataset.overlay = 'true';
+    else delete document.documentElement.dataset.overlay;
+    ambient.pause(open);
+    fx.pause(open);
+  }
+
+  /** 同步用户档位、系统减弱动态偏好及展示层事件。 */
+  function applyMotion() {
+    motionMode = settings.motion;
+    document.documentElement.dataset.motionMode = reduceMotion.matches ? 'still' : motionMode;
+    settings.fx = motionMode !== 'still';
+    $('motionMode').value = motionMode;
+    $('fxToggle').checked = settings.fx;
+    fx.set(settings.fx);
+    if (settings.ambient) ambient.start(); else ambient.stop();
+    if (!motionEnabled()) {
+      if (revealer) revealer.disconnect();
+      content.querySelectorAll('.reveal').forEach((el) => el.classList.add('is-in'));
+      if (searchAnimation) searchAnimation.cancel();
+    }
+    document.dispatchEvent(new CustomEvent('tab:motion', { detail: { mode: motionMode, reduced: reduceMotion.matches } }));
+  }
 
   // ============================================================
   // 时钟与问候语
@@ -1199,6 +1395,8 @@
   /** 更新时钟：只有变化的那一位数字滚动切换；首次显示时各位依次滚入 */
   function setClock(text) {
     const clock = $('clock');
+    clock.dateTime = text;
+    clock.setAttribute('aria-label', '本地时间 ' + text);
     const first = !clock.querySelector('.digit');
     if (first) clock.textContent = '';
     Array.from(text).forEach((ch, i) => {
@@ -1206,6 +1404,7 @@
       if (!cell) {
         cell = document.createElement('span');
         cell.className = 'digit';
+        cell.setAttribute('aria-hidden', 'true');
         clock.appendChild(cell);
       }
       const old = cell.lastElementChild;
@@ -1216,7 +1415,7 @@
       if (first) next.style.setProperty('--d', i * 70 + 'ms');
       cell.appendChild(next);
       if (!old) return;
-      if (reduceMotion.matches) {
+      if (!motionEnabled()) {
         old.remove();
         return;
       }
@@ -1232,7 +1431,7 @@
     if (title.getAttribute('aria-label') === text) return;
     const first = !title.hasAttribute('aria-label');
     title.setAttribute('aria-label', text);
-    title.textContent = first && !reduceMotion.matches ? '' : text;
+    title.textContent = first && motionEnabled() ? '' : text;
     if (title.textContent) return;
     Array.from(text).forEach((ch, i) => {
       const span = document.createElement('span');
@@ -1247,6 +1446,8 @@
   function tick() {
     const now = new Date();
     const hour = now.getHours();
+    const offset = -now.getTimezoneOffset();
+    $('clockZone').textContent = 'UTC' + (offset >= 0 ? '+' : '−') + String(Math.floor(Math.abs(offset) / 60)).padStart(2, '0') + ':' + String(Math.abs(offset) % 60).padStart(2, '0');
     setClock(String(hour).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0'));
     // 秒数进度线与真实秒数对齐（只需在首次设置）
     if (!$('seconds').style.animationDelay) $('seconds').style.animationDelay = -(now.getSeconds() + now.getMilliseconds() / 1000).toFixed(2) + 's';
@@ -1262,15 +1463,36 @@
 
   /** 窄屏下打开或关闭目录抽屉 */
   function setDrawer(open) {
+    if (open && !drawerMedia.matches) return;
     if (sidebar.classList.contains('is-open') === open) return;
+    if (open) {
+      drawerReturn = document.activeElement instanceof HTMLElement ? document.activeElement : menuToggle;
+      drawerOverflow = document.documentElement.style.overflow;
+    }
     sidebar.classList.toggle('is-open', open);
+    sidebar.inert = !open && drawerMedia.matches;
     scrim.hidden = !open;
     menuToggle.setAttribute('aria-expanded', String(open));
-    if (open) $('sidebarClose').focus(); else menuToggle.focus();
+    $('main').inert = open;
+    document.documentElement.style.overflow = open ? 'hidden' : drawerOverflow;
+    if (open) {
+      sidebar.setAttribute('role', 'dialog');
+      sidebar.setAttribute('aria-modal', 'true');
+      $('sidebarClose').focus();
+    } else {
+      sidebar.removeAttribute('role');
+      sidebar.removeAttribute('aria-modal');
+      const target = drawerReturn && drawerReturn.isConnected && drawerReturn.getClientRects().length ? drawerReturn : $('main');
+      target.focus({ preventScroll: true });
+      drawerReturn = null;
+    }
   }
 
   /** 点击面板以外的遮罩区域或按 Esc 时，带动画关闭面板 */
   function closeOnBackdrop(dialog) {
+    dialog.addEventListener('close', () => {
+      if (!searchDialog.open && !settingsDialog.open) setOverlay(false);
+    });
     dialog.addEventListener('click', (e) => {
       if (e.target !== dialog) return;
       const box = dialog.getBoundingClientRect();
@@ -1278,11 +1500,16 @@
     });
     dialog.addEventListener('cancel', (e) => {
       e.preventDefault();
+      if (dialog === searchDialog && searchComposing) return;
       closeDialog(dialog);
     });
   }
 
   function bind() {
+    document.addEventListener('tab:navigate', (e) => {
+      if (root && e.detail && typeof e.detail.path === 'string') navigate(e.detail.path);
+    });
+    document.addEventListener('tab:search', (e) => openSearch(e.detail && e.detail.trigger));
     // 目录树：点名称进入目录，点箭头展开或收起
     tree.addEventListener('click', (e) => {
       const toggle = e.target.closest('.tree__toggle');
@@ -1303,6 +1530,11 @@
     menuToggle.addEventListener('click', () => setDrawer(true));
     $('sidebarClose').addEventListener('click', () => setDrawer(false));
     scrim.addEventListener('click', () => setDrawer(false));
+    sidebar.inert = drawerMedia.matches;
+    drawerMedia.addEventListener('change', () => {
+      if (!drawerMedia.matches) setDrawer(false);
+      sidebar.inert = drawerMedia.matches && !sidebar.classList.contains('is-open');
+    });
 
     $('importBtn').addEventListener('click', () => $('importInput').click());
     $('importInput').addEventListener('change', (e) => {
@@ -1311,13 +1543,26 @@
     });
 
     // 搜索
-    $('searchOpen').addEventListener('click', openSearch);
+    $('searchOpen').addEventListener('click', (e) => openSearch(e.currentTarget));
+    searchInput.addEventListener('compositionstart', () => { searchComposing = true; });
+    searchInput.addEventListener('compositionend', () => { searchComposing = false; });
     searchInput.addEventListener('input', () => {
       // 依次浮现的入场只在刚打开时播放一次，输入过程中不重复
       searchResults.classList.remove('is-fresh');
       renderResults(searchInput.value);
     });
+    $('searchClear').addEventListener('click', () => {
+      searchInput.value = '';
+      searchResults.classList.remove('is-fresh');
+      renderResults('');
+      searchInput.focus();
+    });
+    $('searchMore').addEventListener('click', () => {
+      resultLimit += MAX_RESULTS;
+      renderResults(searchInput.value, true);
+    });
     searchInput.addEventListener('keydown', (e) => {
+      if (searchComposing || e.isComposing || e.keyCode === 229) return;
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
         if (!results.length) return;
@@ -1344,6 +1589,17 @@
     closeOnBackdrop(searchDialog);
 
     document.addEventListener('keydown', (e) => {
+      if (e.isComposing || e.keyCode === 229 || searchComposing) return;
+      if (e.key === 'Tab' && sidebar.classList.contains('is-open')) {
+        const focusable = Array.from(sidebar.querySelectorAll('button:not([disabled]), a[href], input, select, [tabindex="0"]'))
+          .filter((el) => !el.closest('[inert]') && el.getClientRects().length);
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (first && (e.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        }
+      }
       const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
       if ((e.ctrlKey || e.metaKey) && (e.key || '').toLowerCase() === 'k') {
         e.preventDefault();
@@ -1358,7 +1614,10 @@
 
     // 背景设置
     $('settingsOpen').addEventListener('click', () => {
-      if (!settingsDialog.open && !searchDialog.open) settingsDialog.showModal();
+      if (!settingsDialog.open && !searchDialog.open) {
+        settingsDialog.showModal();
+        setOverlay(true);
+      }
     });
     closeOnBackdrop(settingsDialog);
     // “完成”和右上角关闭按钮会提交表单，改为带动画关闭
@@ -1367,9 +1626,19 @@
       closeDialog(settingsDialog);
     });
     $('fxToggle').addEventListener('change', (e) => {
-      settings.fx = e.target.checked;
+      settings.motion = e.target.checked ? 'full' : 'still';
+      applyMotion();
       saveSettings();
+    });
+    $('motionMode').addEventListener('change', (e) => {
+      settings.motion = e.target.value;
+      applyMotion();
+      saveSettings();
+    });
+    reduceMotion.addEventListener('change', applyMotion);
+    document.addEventListener('visibilitychange', () => {
       fx.set(settings.fx);
+      if (settings.ambient) ambient.start();
     });
     $('bgFile').addEventListener('change', (e) => {
       applyFile(e.target.files[0]);
@@ -1377,7 +1646,7 @@
     });
     $('bgUrlApply').addEventListener('click', () => applyUrl(bgUrl.value));
     bgUrl.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter') return;
+      if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
       // 阻止回车提交表单导致面板关闭
       e.preventDefault();
       applyUrl(bgUrl.value);
@@ -1415,12 +1684,10 @@
   // 启动
   // ============================================================
 
+  applyMotion();
   tick();
   applyAdjust();
   $('ambientToggle').checked = settings.ambient;
-  $('fxToggle').checked = settings.fx;
-  fx.set(settings.fx);
-  if (settings.ambient) ambient.start(); else ambient.stop();
   bind();
   restoreBackground();
   loadBookmarks();
