@@ -113,11 +113,20 @@ html.immersive {
 .search-origin { position: relative; z-index: 3; width: min(620px, 70%); height: 64px; margin-top: 32px; }
 .immersive .search-trigger { width: 100%; height: 64px; margin-top: 0; padding-inline: 20px; border-radius: 14px; background: rgb(14 30 34 / .94); border-color: rgb(243 241 236 / .22); color: rgb(243 241 236 / .8); box-shadow: 0 12px 42px rgb(0 0 0 / .12), inset 0 1px rgb(255 255 255 / .035); -webkit-backdrop-filter: none; backdrop-filter: none; }
 .immersive .search-trigger { animation: none; }
-.immersive .search-trigger > .icon { color: var(--accent); }
+.immersive .search-trigger__content > .icon { color: var(--accent); }
 .immersive .search-trigger__key { font-size: 11px; background: rgb(255 255 255 / .025); }
-.immersive .search-trigger.is-docked { position: fixed; z-index: 25; margin: 0; animation: none; transform: none; background: rgb(255 255 255 / .035); border-color: var(--line); border-radius: 9px; box-shadow: none; padding-inline: 12px; font-size: 13px; }
-.immersive .search-trigger.is-docked .icon { width: 17px; height: 17px; }
-.immersive .search-trigger.is-docked .search-trigger__key { padding: 4px 6px; font-size: 10px; }
+.immersive .search-trigger.is-floating {
+  position: absolute; left: 0; top: 0; z-index: 25; margin: 0; padding: 0;
+  font-size: 14px; border-radius: calc(22px - var(--search-dock-progress, 0) * 10px);
+  transform-origin: top left; transition: none; will-change: transform;
+}
+.search-trigger__content { display: flex; align-items: center; gap: 12px; width: 100%; height: 100%; padding-inline: 18px; position: relative; z-index: 2; }
+.search-trigger__content > .icon { width: 18px; height: 18px; flex: none; }
+.search-trigger__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-trigger__key { margin-left: auto; flex: none; }
+.immersive .search-trigger.is-floating:hover { transform: none; }
+.immersive .search-trigger.is-floating:active .search-trigger__content { scale: .985; }
+.search-trigger__content { transition: scale 180ms var(--ease); }
 .hero__bottom { position: relative; z-index: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 18px 28px; width: 100%; margin-top: auto; padding-top: 34px; }
 .hero__explore, .hero__library { display: inline-flex; align-items: center; gap: 12px; min-height: 44px; text-decoration: none; font-size: 13px; }
 .hero__explore { color: var(--ink); }
@@ -227,7 +236,7 @@ html.is-intro .hero__bottom { animation: collection-enter 1100ms var(--ease-ente
 html.is-intro .hero__intro { animation-delay: 320ms; }
 html.is-intro .hero__bottom { animation-delay: 500ms; }
 html.is-intro .hero__orb { animation: orbit-enter 1500ms var(--ease-enter) backwards; }
-html.is-intro .search-trigger:not(.is-docked) { animation: search-draw 1100ms var(--ease-enter) 180ms backwards; }
+html.is-intro .search-trigger:not(.is-docked) > :is(.glass-surface, .search-trigger__content) { animation: search-draw 1100ms var(--ease-enter) 180ms backwards; }
 @keyframes scene-unveil { 0% { clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%); } 45% { clip-path: polygon(0 0, 100% 0, 100% 55%, 0 90%); } 100% { clip-path: polygon(0 0, 100% 0, 100% 0, 0 0); } }
 @keyframes collection-enter { from { opacity: 0; transform: translateY(28px); clip-path: inset(0 0 100%); } to { opacity: 1; transform: none; clip-path: inset(0); } }
 @keyframes orbit-enter { from { opacity: 0; scale: .6; rotate: -16deg; } to { opacity: 1; scale: 1; rotate: 0deg; } }
@@ -312,7 +321,8 @@ html.is-intro .search-trigger:not(.is-docked) { animation: search-draw 1100ms va
   .hero__orb { top: 14%; right: -8px; width: 90vw; max-width: calc(100% + 8px); }
   .search-origin { width: 100%; height: 58px; margin-top: 26px; }
   .immersive .search-trigger { height: 58px; padding-inline: 16px; font-size: 14px; }
-  .immersive .search-trigger.is-docked { padding-inline: 10px; font-size: 12px; }
+  .immersive .search-trigger.is-floating { padding: 0; font-size: 13px; }
+  .search-trigger__content { padding-inline: 12px; gap: 9px; }
   .hero__bottom { gap: 0 18px; padding-top: 22px; }
   .hero__explore { gap: 8px; font-size: 12px; }
   .hero__library { font-size: 10px; }

@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="zh-CN" class="immersive" data-motion data-motion-mode="full">
+<html lang="zh-CN" class="immersive" data-motion data-motion-mode="full" data-theme="dark" data-wallpaper="false">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>我的书签</title>
   <meta name="description" content="按目录层级整理的个人书签导航页，支持搜索与自定义背景。">
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="dark light">
   <meta name="theme-color" content="#0d1117">
   <!-- 不让搜索引擎收录；点击书签时不向目标网站透露本页地址 -->
   <meta name="robots" content="noindex, nofollow">
@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="assets/css/immersive.css">
   <link rel="stylesheet" href="assets/css/clock.css">
   <link rel="stylesheet" href="assets/css/pointer.css">
+  <link rel="stylesheet" href="assets/css/theme.css">
   <!-- 标记脚本可用，供样式区分“有脚本/无脚本”两种状态 -->
   <script>document.documentElement.classList.add('js')</script>
 </head>
@@ -75,6 +76,7 @@
     <main class="main" id="main" tabindex="-1">
 
       <header class="topbar topbar--immersive" id="topbar">
+        <span class="glass-surface" aria-hidden="true"></span>
         <button class="icon-btn topbar__menu" id="menuToggle" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="打开目录" data-magnetic>
           <svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg>
         </button>
@@ -105,10 +107,12 @@
         <p class="hero__intro">值得留住的，<br><span>都在这里。</span></p>
         <div class="search-origin" id="searchOrigin">
         <button class="search-trigger" id="searchOpen" type="button" aria-haspopup="dialog" data-glow>
-          <span class="glow-edge" aria-hidden="true"></span>
+          <span class="glass-surface" aria-hidden="true"></span>
+          <span class="search-trigger__content">
           <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
           <span class="search-trigger__text">搜索书签</span>
           <kbd class="search-trigger__key">Ctrl K</kbd>
+          </span>
         </button>
         </div>
         <div class="hero__bottom">
@@ -189,6 +193,16 @@
         </button>
       </header>
 
+      <div class="field theme-field">
+        <label class="field__label" for="themeMode">界面主题</label>
+        <select class="field__input" id="themeMode" aria-describedby="themeStatus">
+          <option value="auto">跟随壁纸</option>
+          <option value="light">浅色 · 暖白</option>
+          <option value="dark">深色 · 烟灰</option>
+        </select>
+        <p class="theme-status" id="themeStatus" role="status">根据壁纸明暗搭配界面。</p>
+      </div>
+
       <section class="background-random" aria-labelledby="bgRandomTitle">
         <div class="background-random__heading">
           <h3 id="bgRandomTitle">随机壁纸</h3>
@@ -218,6 +232,12 @@
         <label class="field__label" for="bgBlur">模糊 <output id="bgBlurValue" for="bgBlur">0</output></label>
         <input class="field__range" id="bgBlur" type="range" min="0" max="40" step="1" value="0">
       </div>
+
+      <label class="switch" for="dimAuto">
+        <input class="switch__input" id="dimAuto" type="checkbox" checked>
+        <span class="switch__track" aria-hidden="true"></span>
+        <span class="switch__label">自动调整壁纸暗度</span>
+      </label>
 
       <div class="field">
         <label class="field__label" for="bgDim">暗度 <output id="bgDimValue" for="bgDim">40</output></label>
@@ -322,6 +342,9 @@
   <script src="assets/js/directory-explorer.js" defer></script>
   <script src="assets/js/immersive-controller.js" defer></script>
   <script src="assets/js/pointer-controller.js" defer></script>
+  <script src="assets/js/wallpaper-profiles.js" defer></script>
+  <script src="assets/js/liquid-glass.js" defer></script>
+  <script src="assets/js/wallpaper-theme.js" defer></script>
   <script src="assets/js/app.js" defer></script>
 </body>
 </html>

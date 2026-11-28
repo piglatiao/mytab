@@ -31,6 +31,22 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Restore wallpaper profile cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/wallpaper-cache/profiles.json
+          key: wallpaper-profiles-v1-${{ hashFiles('img.json', 'scripts/generate_wallpaper_profiles.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            wallpaper-profiles-v1-${{ hashFiles('img.json', 'scripts/generate_wallpaper_profiles.py') }}-
+            wallpaper-profiles-v1-
+      - name: Generate wallpaper profiles
+        run: |
+          python -m pip install Pillow==13.0.0
+          python scripts/generate_wallpaper_profiles.py --manifest img.json --output wallpaper-profiles.json --cache "$RUNNER_TEMP/wallpaper-cache/profiles.json"
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact

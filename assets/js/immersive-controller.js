@@ -22,9 +22,14 @@ class ImmersiveController {
     this.previousBackgroundDepth = -1;
     this.previousSearchProgress = -1;
     this.marqueeTimer = 0;
+    this.searchFrame = null;
+    this.marqueeSpeed = 1;
+    this.targetMarqueeSpeed = 1;
     this.bind();
     this.syncClock();
     this.measure();
+    this.dock.after(this.search);
+    this.search.classList.add('is-floating');
     this.playIntro(false);
   }
 
@@ -87,8 +92,13 @@ class ImmersiveController {
     });
     window.addEventListener('scroll', () => {
       this.queue();
+      if (!this.root.classList.contains('is-scrolling')) this.root.classList.add('is-scrolling');
       clearTimeout(this.marqueeTimer);
-      this.marqueeTimer = window.setTimeout(() => this.setMarqueeSpeed(1), 160);
+      this.marqueeTimer = window.setTimeout(() => {
+        this.targetMarqueeSpeed = 1;
+        this.queue();
+        this.root.classList.remove('is-scrolling');
+      }, 160);
     }, { passive: true });
     window.addEventListener('resize', () => this.measure(), { passive: true });
     document.addEventListener('visibilitychange', () => {
@@ -123,15 +133,17 @@ class ImmersiveController {
     document.getElementById('dockClock').textContent = digits.length ? digits.join('') : clock.textContent;
   }
 
-  /** 尺寸变化后缓存搜索入口的位置，滚动期间只写变换。 */
+  /** 缓存入口与停靠槽布局，滚动时只读取导航的实际视口位置。 */
   measure() {
     this.heroTop = this.folder ? 0 : this.hero.getBoundingClientRect().top + scrollY;
     this.heroHeight = this.hero.offsetHeight || innerHeight;
     const origin = this.origin.getBoundingClientRect();
     const dock = this.dock.getBoundingClientRect();
+    const bar = this.bar.getBoundingClientRect();
+    const stickyTop = parseFloat(getComputedStyle(this.bar).top) || 0;
     this.searchGeometry = { left: origin.left, top: origin.top + scrollY, width: origin.width, height: this.origin.offsetHeight || 64,
-      dockLeft: dock.left, dockTop: innerWidth > 900 ? 22 : 18, dockWidth: dock.width };
-    this.previousSearchProgress = -1;
+      dockLeft: dock.left - bar.left, dockOffsetTop: dock.top - bar.top, dockTop: stickyTop + dock.top - bar.top,
+      dockWidth: dock.width, borderLeft: this.bar.clientLeft, borderTop: this.bar.clientTop };
     this.queue();
   }
 
@@ -139,8 +151,9 @@ class ImmersiveController {
   paint() {
     this.raf = 0;
     const y = scrollY;
+    const bar = this.bar.getBoundingClientRect();
     const time = performance.now();
-    const elapsed = Math.max(16, time - this.lastTime);
+    const elapsed = Math.min(64, Math.max(1, time - this.lastTime));
     const velocity = (y - this.lastScroll) / elapsed;
     this.lastTime = time;
     this.lastScroll = y;
@@ -156,48 +169,62 @@ class ImmersiveController {
       this.previousBackgroundDepth = backgroundDepth;
       this.background.style.setProperty('--scroll-depth', backgroundDepth);
     }
-    this.paintSearch(y, animated);
+    const moving = this.paintSearch(y, !this.reduced && this.mode !== 'still', bar, elapsed);
 
-    if (animated && Math.abs(velocity) > .05 && !this.marquee.hidden) this.setMarqueeSpeed(1 + Math.min(2, Math.abs(velocity) * .7));
+    if (animated && Math.abs(velocity) > .05 && !this.marquee.hidden) this.targetMarqueeSpeed = 1 + Math.min(1, Math.abs(velocity) * .18);
+    this.marqueeSpeed += (this.targetMarqueeSpeed - this.marqueeSpeed) * (1 - Math.exp(-elapsed / 160));
+    const speedMoving = Math.abs(this.targetMarqueeSpeed - this.marqueeSpeed) > .005;
+    if (!speedMoving) this.marqueeSpeed = this.targetMarqueeSpeed;
+    this.setMarqueeSpeed(this.marqueeSpeed);
+    if (moving || speedMoving) this.queue();
   }
 
-  /** 真实搜索按钮保持同一节点，几何插值从首屏入口移到吸顶导航。 */
-  paintSearch(y, animated) {
+  /** 搜索始终位于同一父级，连续跟随目标矩形，急停及反向滚动也从当前帧接续。 */
+  paintSearch(y, animated, bar, elapsed) {
     const geometry = this.searchGeometry;
     if (!geometry) return;
     const source = { left: geometry.left, top: geometry.top - y, width: geometry.width };
-    const end = Math.max(120, geometry.top - geometry.dockTop - 20);
-    const raw = this.folder ? 1 : this.clamp((y - 48) / Math.max(1, end - 48));
-    const progress = animated ? raw * raw * (3 - 2 * raw) : raw >= 1 ? 1 : 0;
-    const fixed = progress > 0 || this.folder;
+    const end = Math.max(120, geometry.top - geometry.dockTop);
+    const start = Math.max(48, end - 220);
+    const raw = this.folder ? 1 : this.clamp((y - start) / Math.max(1, end - start));
+    const progress = raw * raw * (3 - 2 * raw);
     this.bar.classList.toggle('is-docked', raw > .65 || this.folder);
-    this.root.classList.toggle('has-docked-search', raw > .95 || this.folder);
-    if (progress === this.previousSearchProgress) return;
-    this.previousSearchProgress = progress;
-    this.search.classList.toggle('is-docked', fixed);
-    const focused = document.activeElement === this.search;
-    if (!fixed) {
-      if (this.search.parentElement !== this.origin) this.origin.appendChild(this.search);
-      if (focused) this.search.focus({ preventScroll: true });
-      ['position', 'left', 'top', 'width', 'height', 'margin', 'transform', 'z-index'].forEach((name) => this.search.style.removeProperty(name));
-      return;
-    }
-    if (this.search.parentElement !== this.bar) this.dock.after(this.search);
-    if (focused) this.search.focus({ preventScroll: true });
     const p = this.folder ? 1 : progress;
-    const targetTop = geometry.dockTop;
+    const targetLeft = bar.left + geometry.dockLeft;
+    const targetTop = bar.top + geometry.dockOffsetTop;
     const fromHeight = geometry.height;
-    this.search.style.position = 'fixed';
-    this.search.style.left = (source.left + (geometry.dockLeft - source.left) * p) + 'px';
-    this.search.style.top = (source.top + (targetTop - source.top) * p) + 'px';
-    this.search.style.width = Math.max(80, source.width + (geometry.dockWidth - source.width) * p) + 'px';
-    this.search.style.height = (fromHeight + (44 - fromHeight) * p) + 'px';
-    this.search.style.margin = '0';
-    this.search.style.transform = 'none';
-    this.search.style.zIndex = '25';
+    const target = {
+      x: source.left + (targetLeft - source.left) * p - bar.left - geometry.borderLeft,
+      y: source.top + (targetTop - source.top) * p - bar.top - geometry.borderTop,
+      width: Math.max(64, source.width + (geometry.dockWidth - source.width) * p),
+      height: fromHeight + (44 - fromHeight) * p,
+      progress: p
+    };
+    if (!this.searchFrame || !animated) this.searchFrame = { ...target };
+    const blend = 1 - Math.exp(-elapsed / 65);
+    let moving = false;
+    Object.keys(target).forEach((key) => {
+      const difference = target[key] - this.searchFrame[key];
+      const tolerance = key === 'progress' ? .0001 : .03;
+      if (Math.abs(difference) > tolerance) {
+        this.searchFrame[key] += difference * blend;
+        moving = true;
+      } else this.searchFrame[key] = target[key];
+    });
+    const frame = this.searchFrame;
+    this.search.style.transform = 'translate3d(' + frame.x.toFixed(3) + 'px,' + frame.y.toFixed(3) + 'px,0)';
+    this.search.style.width = frame.width.toFixed(3) + 'px';
+    this.search.style.height = frame.height.toFixed(3) + 'px';
+    this.search.style.setProperty('--search-dock-progress', frame.progress.toFixed(5));
+    this.search.classList.toggle('is-docked', frame.progress >= .9999);
+    this.search.classList.toggle('is-morphing', moving);
+    this.root.classList.toggle('has-docked-search', frame.progress >= .9999);
+    return moving;
   }
 
   setMarqueeSpeed(speed) {
+    if (Math.abs((this.appliedMarqueeSpeed || 0) - speed) < .003) return;
+    this.appliedMarqueeSpeed = speed;
     this.marquee.querySelectorAll('.marquee__track').forEach((track) => {
       track.getAnimations().forEach((animation) => animation.updatePlaybackRate(speed));
     });

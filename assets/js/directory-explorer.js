@@ -8,6 +8,10 @@ class DirectoryExplorer {
     this.previewPath = null;
     this.keepFocus = false;
     this.suppressFocusPreview = false;
+    this.previewRun = 0;
+    this.previewAnimations = [];
+    this.previewClosing = false;
+    this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     this.marqueeTracks = new WeakSet();
     this.finePointer = window.matchMedia('(hover: hover) and (pointer: fine)');
     this.tree = document.getElementById('tree');
@@ -188,7 +192,10 @@ class DirectoryExplorer {
       event.preventDefault();
       this.openPreview(button.dataset.path, button, true);
     });
-    this.panel.addEventListener('pointerenter', () => { clearTimeout(this.closeTimer); });
+    this.panel.addEventListener('pointerenter', () => {
+      clearTimeout(this.closeTimer);
+      if (this.previewClosing && this.trigger) this.openPreview(this.previewPath, this.trigger, this.keepFocus);
+    });
     this.panel.addEventListener('pointerleave', (event) => {
       if ((!this.trigger || !this.trigger.contains(event.relatedTarget)) && !this.panel.contains(document.activeElement)) {
         this.scheduleClose();
@@ -206,7 +213,7 @@ class DirectoryExplorer {
       this.directoryToggle.setAttribute('aria-controls', 'folderPreview');
       this.directoryToggle.setAttribute('aria-expanded', 'false');
       this.directoryToggle.addEventListener('click', () => {
-        if (!this.panel.hidden && this.trigger === this.directoryToggle) this.closePreview(true);
+        if (!this.panel.hidden && !this.previewClosing && this.trigger === this.directoryToggle) this.closePreview(true);
         else this.openPreview('', this.directoryToggle, true);
       });
     }
@@ -242,16 +249,50 @@ class DirectoryExplorer {
   }
 
   /** path 为原书签索引路径；focus 为真时把键盘焦点交给目录面板。 */
-  openPreview(path, trigger, focus = false) {
+  async openPreview(path, trigger, focus = false) {
     const folder = this.folders.get(path);
     if (!folder || !this.panel) return;
     clearTimeout(this.openTimer);
     clearTimeout(this.closeTimer);
+    if (!this.panel.hidden && !this.previewClosing && this.previewPath === path && this.trigger === trigger) {
+      if (focus) {
+        this.keepFocus = trigger === this.directoryToggle;
+        this.panel.querySelector('button:not([disabled]), a[href]')?.focus({ preventScroll: true });
+      }
+      return;
+    }
+    const run = ++this.previewRun;
+    const previousPath = this.previewPath;
+    const previousTrigger = this.trigger;
+    const previousKeepFocus = this.keepFocus;
+    const previous = this.interruptPreview();
+    const duration = this.previewDuration();
+    this.previewClosing = false;
+    this.panel.inert = false;
     if (this.trigger && this.trigger !== trigger) this.trigger.setAttribute('aria-expanded', 'false');
     this.trigger = trigger;
     this.previewPath = path;
     this.keepFocus = focus && trigger === this.directoryToggle;
     trigger.setAttribute('aria-expanded', 'true');
+    if (previous && previousPath !== path && duration) {
+      const outgoing = Array.from(this.panel.children).map((element) => {
+        const opacity = getComputedStyle(element).opacity;
+        element.style.opacity = '0';
+        return [element, [{ opacity }, { opacity: 0 }]];
+      });
+      if (!await this.animatePreview(outgoing, 70, run)) {
+        if (run === this.previewRun) {
+          trigger.setAttribute('aria-expanded', 'false');
+          this.trigger = previousTrigger;
+          this.previewPath = previousPath;
+          this.keepFocus = previousKeepFocus;
+          if (previousTrigger) previousTrigger.setAttribute('aria-expanded', 'true');
+          Array.from(this.panel.children).forEach((element) => element.style.removeProperty('opacity'));
+        }
+        return;
+      }
+    }
+    if (run !== this.previewRun) return;
     document.getElementById('previewTitle').textContent = folder.name;
     document.getElementById('previewCount').textContent = folder.count + ' 个书签';
     const folders = document.getElementById('previewFolders');
@@ -285,6 +326,8 @@ class DirectoryExplorer {
     enter.setAttribute('aria-label', '进入目录：' + folder.name);
     this.panel.hidden = false;
     this.panel.classList.add('is-open');
+    this.panel.style.opacity = '1';
+    this.panel.style.removeProperty('height');
     this.panel.style.maxHeight = Math.max(160, window.innerHeight - 32) + 'px';
     this.panel.style.width = Math.min(360, window.innerWidth - 32) + 'px';
     const rect = trigger.getBoundingClientRect();
@@ -296,9 +339,71 @@ class DirectoryExplorer {
     const top = fromTopbar ? rect.bottom + 12 : rect.top;
     this.panel.style.left = Math.max(16, Math.min(left, window.innerWidth - width - 16)) + 'px';
     this.panel.style.top = Math.max(16, Math.min(top, window.innerHeight - height - 16)) + 'px';
+    const target = this.panel.getBoundingClientRect();
+    const incoming = Array.from(this.panel.children).map((element) => {
+      const opacity = previous && previousPath === path ? getComputedStyle(element).opacity : 0;
+      element.style.removeProperty('opacity');
+      return [element, [{ opacity }, { opacity: 1 }]];
+    });
+    const from = previous
+      ? { transform: 'translate(' + (previous.box.left - target.left) + 'px,' + (previous.box.top - target.top) + 'px)', height: previous.box.height + 'px', opacity: previous.opacity }
+      : { transform: 'translateX(-8px)', height: height + 'px', opacity: 0 };
+    const animations = this.animatePreview([
+      [this.panel, [from, { transform: 'translate(0,0)', height: height + 'px', opacity: 1 }]], ...incoming
+    ], duration, run);
     if (focus) {
       const first = this.panel.querySelector('button:not([disabled]), a[href]');
       if (first) first.focus({ preventScroll: true });
+    }
+    await animations;
+  }
+
+  /** 中断前保留当前可见几何与透明度，反向操作从这一帧继续。 */
+  interruptPreview() {
+    const state = this.panel.hidden ? null : { box: this.panel.getBoundingClientRect(), opacity: getComputedStyle(this.panel).opacity };
+    const opacity = Array.from(this.panel.children, (element) => getComputedStyle(element).opacity);
+    this.previewAnimations.forEach((animation) => animation.cancel());
+    this.previewAnimations = [];
+    this.panel.style.animation = 'none';
+    this.panel.style.transform = 'none';
+    if (state) {
+      this.panel.style.left = state.box.left + 'px';
+      this.panel.style.top = state.box.top + 'px';
+      this.panel.style.width = state.box.width + 'px';
+      this.panel.style.height = state.box.height + 'px';
+      this.panel.style.opacity = state.opacity;
+      Array.from(this.panel.children).forEach((element, index) => { element.style.opacity = opacity[index]; });
+    }
+    return state;
+  }
+
+  previewDuration() {
+    const mode = document.documentElement.dataset.motionMode;
+    return !this.panel.animate || this.reducedMotion.matches || mode === 'still' || document.hidden ? 0 : mode === 'light' ? 140 : 220;
+  }
+
+  /** entries 包含元素及关键帧；仅当前序号成功结束时才允许后续操作。 */
+  async animatePreview(entries, duration, run) {
+    if (!duration || !this.panel.animate) return run === this.previewRun;
+    const animations = [];
+    let timer;
+    try {
+      entries.forEach(([element, keyframes]) => {
+        const animation = element.animate(keyframes, { duration, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'both' });
+        animations.push(animation);
+        this.previewAnimations.push(animation);
+      });
+      await Promise.race([
+        Promise.all(animations.map((animation) => animation.finished)),
+        new Promise((resolve, reject) => { timer = setTimeout(() => reject(new Error('timeout')), duration + 600); })
+      ]);
+      return run === this.previewRun;
+    } catch (error) {
+      return false;
+    } finally {
+      clearTimeout(timer);
+      animations.forEach((animation) => animation.cancel());
+      this.previewAnimations = this.previewAnimations.filter((animation) => !animations.includes(animation));
     }
   }
 
@@ -307,23 +412,36 @@ class DirectoryExplorer {
     this.closeTimer = window.setTimeout(() => this.closePreview(), 200);
   }
 
-  closePreview(restoreFocus = false) {
+  async closePreview(restoreFocus = false) {
     clearTimeout(this.openTimer);
     clearTimeout(this.closeTimer);
-    if (!this.panel || this.panel.hidden) return;
+    if (!this.panel || this.panel.hidden || this.previewClosing) return;
+    const run = ++this.previewRun;
+    const visible = this.interruptPreview();
     const previous = this.trigger;
     const returnFocus = restoreFocus || this.panel.contains(document.activeElement);
     if (previous) previous.setAttribute('aria-expanded', 'false');
-    this.panel.hidden = true;
-    this.panel.classList.remove('is-open');
-    this.trigger = null;
-    this.previewPath = null;
-    this.keepFocus = false;
+    this.previewClosing = true;
+    this.panel.inert = true;
+    this.panel.style.opacity = '0';
     if (returnFocus && previous && previous.isConnected) {
       this.suppressFocusPreview = true;
       previous.focus({ preventScroll: true });
       this.suppressFocusPreview = false;
     }
+    await this.animatePreview([[this.panel, [
+      { opacity: visible.opacity, transform: 'translate(0,0)' },
+      { opacity: 0, transform: 'translateX(-6px)' }
+    ]]], Math.min(150, this.previewDuration()), run);
+    if (run !== this.previewRun) return;
+    this.panel.hidden = true;
+    this.panel.inert = false;
+    this.panel.classList.remove('is-open');
+    this.panel.style.removeProperty('height');
+    this.trigger = null;
+    this.previewPath = null;
+    this.keepFocus = false;
+    this.previewClosing = false;
   }
 }
 

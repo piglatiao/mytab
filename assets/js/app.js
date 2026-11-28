@@ -53,6 +53,8 @@
   const drawerMedia = window.matchMedia('(max-width: 900px)');
   let drawerReturn = null;
   let drawerOverflow = '';
+  let viewTransition = null;
+  let viewRun = 0;
 
   function motionEnabled() {
     return motionMode !== 'still' && !reduceMotion.matches;
@@ -341,7 +343,7 @@
     });
   }
 
-  function renderContent() {
+  function renderContent(reveal = true) {
     const folder = getFolder(current);
     content.textContent = '';
     const head = document.createElement('div');
@@ -356,7 +358,7 @@
     content.appendChild(head);
     fillFolder(content, folder, current, 3);
     renderCrumbs();
-    armReveal();
+    if (reveal) armReveal();
   }
 
   // 卡片与分组标题进入视野时才播放入场动画，同一批按顺序错开
@@ -387,20 +389,35 @@
    * 显示地址栏指向的目录
    * @param {boolean} animate 是否使用页面过渡（首次显示不用）
    */
-  function show(animate) {
+  async function show(animate) {
+    const run = ++viewRun;
+    const path = readHash();
+    if (viewTransition) {
+      viewTransition.skipTransition();
+      await viewTransition.updateCallbackDone.catch(() => {});
+      if (run !== viewRun) return;
+    }
     const before = current.length;
-    current = readHash();
+    const useTransition = animate && document.startViewTransition && motionEnabled();
     // 进入更深的目录时内容从右侧滑入，返回上级时从左侧滑入
-    document.documentElement.dataset.dir = current.length > before ? 'in' : current.length < before ? 'out' : 'same';
+    document.documentElement.dataset.dir = path.length > before ? 'in' : path.length < before ? 'out' : 'same';
+    let rendered = false;
     const update = () => {
-      renderContent();
+      if (run !== viewRun || rendered) return;
+      current = path;
+      renderContent(!useTransition);
+      rendered = true;
       syncTree();
       document.dispatchEvent(new CustomEvent('tab:view', { detail: { path: current.join('/'), name: getFolder(current).name } }));
       // 页面已滚过面包屑时，回到内容开头
       if (crumbs.getBoundingClientRect().top < 0) crumbs.scrollIntoView();
     };
-    if (animate && document.startViewTransition && motionEnabled()) document.startViewTransition(update);
-    else update();
+    if (!useTransition) { update(); return; }
+    const transition = document.startViewTransition(update);
+    viewTransition = transition;
+    transition.ready.catch(() => { if (run === viewRun) update(); });
+    try { await transition.finished; } catch (e) { /* 被后续目录切换取代时不重复渲染 */ }
+    finally { if (viewTransition === transition) viewTransition = null; }
   }
 
   function navigate(pathText) {
@@ -688,18 +705,25 @@
   // ============================================================
 
   const layers = [$('bgImage'), $('bgImageNext')];
-  const layerAnimations = [null, null];
   let activeLayer = 0;     // 当前显示的图片层
   let swapToken = 0;       // 换图序号，连续换图时只让最后一次收尾
   let bgRequest = 0;       // 背景请求序号，丢弃过期的加载结果
   let objectUrl = '';      // 当前上传图片的临时地址
   let wallpaperController = null;
+  let activeThemeTransition = null;
+  let themeTransitionRun = 0;
+  let backgroundTransition = null;
+  let themePreferenceRun = 0;
 
   const settings = Object.assign({ mode: 'random', url: '', blur: 0, dim: 40, ambient: true, fx: true }, (function () {
     try { return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch (e) { return {}; }
   })());
   if (!['full', 'light', 'still'].includes(settings.motion)) settings.motion = settings.fx === false ? 'still' : 'full';
+  if (!['auto', 'light', 'dark'].includes(settings.theme)) settings.theme = 'auto';
+  if (!['auto', 'manual'].includes(settings.dimMode)) settings.dimMode = settings.dim === 40 ? 'auto' : 'manual';
   motionMode = settings.motion;
+  const theme = new WallpaperTheme(settings, changeThemePreference);
+  const wallpaperProfiles = new WallpaperProfiles();
 
   function saveSettings() {
     try {
@@ -715,12 +739,11 @@
     bgMsg.classList.toggle('is-error', Boolean(isError));
   }
 
-  /** 新操作取消未完成的随机请求与换图动画，只有最后一次操作可以保存结果。 */
+  /** 新操作取消未完成的加载；已开始显示的换图先完成，再由最新请求接替。 */
   function beginBackgroundRequest() {
     const request = ++bgRequest;
     if (wallpaperController) wallpaperController.abort();
     wallpaperController = null;
-    layerAnimations.forEach((animation) => { if (animation) animation.cancel(); });
     $('bgRandom').disabled = false;
     $('bgRandom').removeAttribute('aria-busy');
     $('bgRandomLabel').textContent = '随机换一张';
@@ -785,11 +808,106 @@
   /** 把模糊、暗度同步到样式变量和滑块 */
   function applyAdjust() {
     rootStyle.setProperty('--bg-blur', settings.blur + 'px');
-    rootStyle.setProperty('--bg-dim', String(settings.dim / 100));
+    const dim = theme.getDim();
+    rootStyle.setProperty('--bg-dim', String(dim / 100));
     $('bgBlur').value = settings.blur;
-    $('bgDim').value = settings.dim;
+    $('bgDim').value = dim;
     $('bgBlurValue').textContent = settings.blur;
-    $('bgDimValue').textContent = settings.dim;
+    $('bgDimValue').textContent = dim;
+  }
+
+  /** 壁纸交叉淡入，并只为视口内的玻璃表面和文字播放颜色过渡。 */
+  async function transitionTheme(update, imageLayer = null, imageOpacity = 1) {
+    const run = ++themeTransitionRun;
+    const previousTransition = activeThemeTransition;
+    const root = document.documentElement;
+    if (!motionEnabled() || document.hidden) {
+      if (previousTransition) previousTransition.cancel();
+      activeThemeTransition = null;
+      delete root.dataset.themeTransition;
+      update();
+      if (imageLayer) imageLayer.style.opacity = String(imageOpacity);
+      return;
+    }
+    const duration = motionMode === 'light' ? 240 : 600;
+    const selectors = '.bg__shade, .glass-surface__tint, .sidebar, .topbar--immersive, .search-trigger, .card, .digit, dialog[open], .folder-preview:not([hidden]), .marquee__item, .field__input, .switch__track, .background-random, .hero__intro, .hero__intro > span, .hero__greeting, .hero__date, .hero__eyebrow, .hero__index, .clock-heading, .clock-heading__zone, .clock-caption, .card__title, .card__host, .tree__name, .tree__count, .brand, .dock-context, .dock-clock, .replay-btn, .dock-directory, .icon-btn, .content__title, .group__title, .group__count, .library__intro, .library__intro h2, .library__intro h2 em, .btn, .field__label, .settings__title, .theme-status, .switch__label';
+    const candidates = Array.from(document.querySelectorAll(selectors));
+    const bounds = candidates.map((element) => element.getBoundingClientRect());
+    const visible = candidates.filter((element, index) => {
+      const box = bounds[index];
+      return box.width && box.height && box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth;
+    });
+    const snapshot = (element) => {
+      const style = getComputedStyle(element);
+      return { color: style.color, backgroundColor: style.backgroundColor, ...(element.id === 'bgShade' ? { opacity: style.opacity } : {}) };
+    };
+    const previous = visible.map(snapshot);
+    const fromOpacity = imageLayer ? Number(getComputedStyle(imageLayer).opacity) : 0;
+    // 先采样当前画面，新目标从中间色接续，不回到旧目标色。
+    if (previousTransition) previousTransition.cancel();
+    const animations = [];
+    const controller = {
+      cancelled: false,
+      cancel() { this.cancelled = true; animations.forEach((animation) => animation.cancel()); },
+      finish() { animations.forEach((animation) => { if (animation.playState === 'running') animation.finish(); }); }
+    };
+    activeThemeTransition = controller;
+    let timer;
+    try {
+      root.dataset.themeTransition = 'true';
+      update();
+      const current = visible.map(snapshot);
+      const indices = new Map(visible.map((element, index) => [element, index]));
+      visible.forEach((element, index) => {
+        const from = {}, to = {};
+        Object.keys(previous[index]).forEach((property) => {
+          if (previous[index][property] === current[index][property]) return;
+          if (property === 'color') {
+            let parent = element.parentElement;
+            while (parent && !indices.has(parent)) parent = parent.parentElement;
+            const parentIndex = indices.get(parent);
+            if (parentIndex !== undefined && previous[parentIndex].color === previous[index].color && current[parentIndex].color === current[index].color) return;
+          }
+          from[property] = previous[index][property];
+          to[property] = current[index][property];
+        });
+        if (Object.keys(from).length) animations.push(element.animate([from, to], { duration, easing: 'ease-in-out' }));
+      });
+      if (imageLayer) {
+        imageLayer.style.opacity = String(imageOpacity);
+        animations.push(imageLayer.animate([{ opacity: fromOpacity }, { opacity: imageOpacity }], { duration, easing: 'ease-in-out' }));
+      }
+      await Promise.race([
+        Promise.all(animations.map((animation) => animation.finished)),
+        new Promise((resolve, reject) => { timer = setTimeout(() => reject(new Error('timeout')), duration + 1500); })
+      ]);
+      if (controller.cancelled) throw new Error('cancelled');
+    } finally {
+      clearTimeout(timer);
+      animations.forEach((animation) => animation.cancel());
+      if (run === themeTransitionRun) {
+        activeThemeTransition = null;
+        delete root.dataset.themeTransition;
+      }
+    }
+  }
+
+  /** 用户固定主题或切换自动暗度后，完成过渡再保存偏好。 */
+  async function changeThemePreference() {
+    const request = ++themePreferenceRun;
+    try {
+      // 换图清理结束后再应用最新偏好，避免旧事务回滚新主题。
+      while (backgroundTransition) await backgroundTransition;
+      if (request !== themePreferenceRun) return;
+      await transitionTheme(() => {
+        theme.apply(theme.profile, theme.hasImage);
+        applyAdjust();
+        setAccent(theme.profile && theme.profile.hue);
+        if (!saveSettings()) setMsg('界面已更新，但浏览器未能保存偏好。', true);
+      });
+    } catch (e) {
+      if (request === themePreferenceRun && e.name !== 'AbortError' && e.message !== 'cancelled') setMsg('主题切换未完成，请重试。', true);
+    }
   }
 
   /** 紫色区间的色相就近改为蓝色或玫红 */
@@ -812,41 +930,16 @@
         reject(new Error('timeout'));
       }, IMAGE_TIMEOUT);
       if (cors) img.crossOrigin = 'anonymous';
-      img.onload = () => { clearTimeout(timer); resolve(img); };
+      img.onload = async () => {
+        try {
+          if (img.decode) await img.decode();
+          clearTimeout(timer);
+          resolve(img);
+        } catch (e) { clearTimeout(timer); reject(new Error('decode')); }
+      };
       img.onerror = () => { clearTimeout(timer); reject(new Error('load')); };
       img.src = src;
     });
-  }
-
-  /**
-   * 从图片取主色相作为强调色
-   * @returns {number|null} 色相；灰度图或跨域图片读不到像素时为 null
-   */
-  function pickHue(img) {
-    try {
-      const size = 24;
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = size;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(img, 0, 0, size, size);
-      const data = ctx.getImageData(0, 0, size, size).data;
-      let x = 0, y = 0, weight = 0;
-      for (let i = 0; i < data.length; i += 4) {
-        const r = data[i] / 255, g = data[i + 1] / 255, b = data[i + 2] / 255;
-        const max = Math.max(r, g, b), chroma = max - Math.min(r, g, b);
-        if (chroma < 0.08) continue;
-        const sector = max === r ? ((g - b) / chroma) % 6 : max === g ? (b - r) / chroma + 2 : (r - g) / chroma + 4;
-        const angle = sector * Math.PI / 3;
-        x += Math.cos(angle) * chroma;
-        y += Math.sin(angle) * chroma;
-        weight += chroma;
-      }
-      if (weight < size * size * 0.03) return null;
-      const hue = Math.atan2(y, x) * 180 / Math.PI;
-      return fixHue(Math.round(hue < 0 ? hue + 360 : hue));
-    } catch (e) {
-      return null;
-    }
   }
 
   function setAccent(hue) {
@@ -856,56 +949,77 @@
     particles.setHue(value);
   }
 
-  /** 把已加载成功的图片换成背景；request 用于阻止被后续操作取代的动画保存结果。 */
-  async function showImage(src, request) {
+  /** 串行显示已加载图片，commit 在可见过渡成功后同步保存，防止界面与存储分离。 */
+  async function showImage(src, request, profile, commit = null) {
+    while (backgroundTransition) await backgroundTransition;
     if (request !== bgRequest) return false;
+    let settle;
+    const pending = new Promise((resolve) => { settle = resolve; });
+    backgroundTransition = pending;
     const token = ++swapToken;
     const previousIndex = activeLayer;
     const nextIndex = 1 - activeLayer;
-    layerAnimations.forEach((animation) => { if (animation) animation.cancel(); });
-    layerAnimations.fill(null);
     const next = layers[nextIndex];
     const prev = layers[activeLayer];
-    next.style.transition = 'none';
-    next.style.backgroundImage = 'url(' + JSON.stringify(src) + ')';
-    next.style.zIndex = '2';
-    prev.style.zIndex = '1';
-    next.classList.add('is-visible');
-    activeLayer = nextIndex;
-    let animation = null;
-    let timer;
+    const previousTheme = theme.state();
+    const update = () => {
+      if (request !== bgRequest) return;
+      next.style.transition = 'none';
+      next.style.backgroundImage = 'url(' + JSON.stringify(src) + ')';
+      next.style.zIndex = '2';
+      prev.style.zIndex = '1';
+      next.classList.add('is-visible');
+      next.style.removeProperty('opacity');
+      activeLayer = nextIndex;
+      theme.apply(profile, true);
+      applyAdjust();
+      setAccent(profile && profile.hue);
+    };
     let completed = false;
+    let prepareTimer;
+    let prepareFrame;
     try {
-      if (motionEnabled() && next.animate) {
-        const at = ' at ' + Math.round(pointer.x) + 'px ' + Math.round(pointer.y) + 'px)';
-        animation = next.animate([
-          { clipPath: 'circle(0%' + at, opacity: 0 },
-          { clipPath: 'circle(150%' + at, opacity: 1 }
-        ], { duration: motionMode === 'light' ? 360 : 1100, easing: 'cubic-bezier(.22, 1, .36, 1)', fill: 'both' });
-        layerAnimations[nextIndex] = animation;
-        await Promise.race([
-          animation.finished,
-          new Promise((resolve, reject) => { timer = setTimeout(() => reject(new Error('timeout')), 1800); })
-        ]);
+      if (motionEnabled() && !document.hidden) {
+        // 解码完成后提前准备图片纹理，避免首次绘制与主题更新挤在同一帧。
+        next.style.transition = 'none';
+        next.style.backgroundImage = 'url(' + JSON.stringify(src) + ')';
+        next.style.zIndex = '2';
+        prev.style.zIndex = '1';
+        next.style.opacity = '.001';
+        next.style.willChange = 'opacity, transform, scale';
+        await new Promise((resolve, reject) => {
+          prepareTimer = setTimeout(() => reject(new Error('timeout')), 1000);
+          prepareFrame = requestAnimationFrame(() => { prepareFrame = requestAnimationFrame(resolve); });
+        });
+        clearTimeout(prepareTimer);
+        if (request !== bgRequest) throw new Error('cancelled');
       }
-      completed = request === bgRequest;
+      await transitionTheme(update, next);
+      completed = true;
     } catch (e) { /* 被新请求取代或动画失败时只清理当前状态 */ }
     finally {
-      clearTimeout(timer);
+      clearTimeout(prepareTimer);
+      cancelAnimationFrame(prepareFrame);
       if (token === swapToken) {
-        if (animation) animation.cancel();
-        layerAnimations[nextIndex] = null;
         next.style.removeProperty('transition');
+        next.style.removeProperty('opacity');
+        next.style.removeProperty('will-change');
         if (completed) {
           prev.classList.remove('is-visible');
           prev.style.backgroundImage = '';
+          if (commit) commit();
         } else {
           next.classList.remove('is-visible');
           next.style.backgroundImage = '';
           activeLayer = previousIndex;
+          theme.restore(previousTheme);
+          applyAdjust();
+          setAccent(previousTheme.profile && previousTheme.profile.hue);
         }
         prev.style.removeProperty('transition');
       }
+      if (backgroundTransition === pending) backgroundTransition = null;
+      settle();
     }
     return completed && token === swapToken;
   }
@@ -932,9 +1046,11 @@
       return;
     }
     setMsg('正在加载图片…');
+    const metadata = await wallpaperProfiles.get(url.href);
+    if (request !== bgRequest) return;
     let img;
     try {
-      img = await loadImage(url.href, true);
+      img = await loadImage(url.href, !metadata);
     } catch (e) {
       // 对方不允许跨域读取时，退回普通方式加载（能显示，但无法取色）
       if (request !== bgRequest) return;
@@ -946,20 +1062,23 @@
       }
     }
     if (request !== bgRequest) return;
-    const displayed = await showImage(url.href, request);
+    const profile = theme.analyze(img, metadata);
+    if (request !== bgRequest) return;
+    let saved = false;
+    const displayed = await showImage(url.href, request, profile, () => {
+      keepObjectUrl('');
+      const previousKey = settings.bgKey || 'bg';
+      settings.mode = mode;
+      settings.url = url.href;
+      delete settings.bgKey;
+      saved = saveSettings();
+      if (saved) idbDel(previousKey).catch(() => {});
+    });
     if (request !== bgRequest) return;
     if (!displayed) {
       setMsg('背景切换未完成，请重试。', true);
       return;
     }
-    keepObjectUrl('');
-    setAccent(pickHue(img));
-    const previousKey = settings.bgKey || 'bg';
-    settings.mode = mode;
-    settings.url = url.href;
-    delete settings.bgKey;
-    const saved = saveSettings();
-    if (saved) idbDel(previousKey, () => request === bgRequest).catch(() => {});
     setMsg(saved ? '背景已更新并保存。' : '背景已更新，但浏览器未能保存设置，重新打开后可能无法恢复。', !saved);
     return true;
   }
@@ -1002,46 +1121,81 @@
       idbDel(key).catch(() => {});
       return;
     }
-    const displayed = await showImage(url, request);
-    if (request !== bgRequest || !displayed) {
+    let saved = false;
+    const displayed = await showImage(url, request, theme.analyze(img), () => {
+      keepObjectUrl(url);
+      const previousKey = settings.bgKey || 'bg';
+      settings.mode = 'upload';
+      settings.url = '';
+      settings.bgKey = key;
+      saved = saveSettings();
+      if (saved) idbDel(previousKey).catch(() => {});
+    });
+    if (!displayed) {
       URL.revokeObjectURL(url);
       idbDel(key).catch(() => {});
       if (request === bgRequest) setMsg('背景切换未完成，请重试。', true);
       return;
     }
-    keepObjectUrl(url);
-    setAccent(pickHue(img));
-    const previousKey = settings.bgKey || 'bg';
-    settings.mode = 'upload';
-    settings.url = '';
-    settings.bgKey = key;
-    const saved = saveSettings();
-    if (saved) idbDel(previousKey, () => request === bgRequest).catch(() => {});
+    if (request !== bgRequest) return;
     setMsg(saved ? '背景已更新并保存。' : '图片已保存，但浏览器未能保存背景设置，重新打开后可能无法恢复。', !saved);
   }
 
-  function resetBackground() {
+  async function resetBackground() {
     const request = beginBackgroundRequest();
-    swapToken++;
-    layerAnimations.forEach((animation) => { if (animation) animation.cancel(); });
-    layerAnimations.fill(null);
-    layers.forEach((layer) => {
-      layer.classList.remove('is-visible');
-      layer.style.backgroundImage = '';
-      layer.style.removeProperty('transition');
-    });
-    keepObjectUrl('');
-    setAccent(null);
-    const previousKey = settings.bgKey || 'bg';
-    settings.mode = 'default';
-    settings.url = '';
-    delete settings.bgKey;
-    settings.blur = 0;
-    settings.dim = 40;
-    applyAdjust();
-    const saved = saveSettings();
-    if (saved) idbDel(previousKey, () => request === bgRequest).catch(() => {});
-    bgUrl.value = '';
+    while (backgroundTransition) await backgroundTransition;
+    if (request !== bgRequest) return;
+    let settle;
+    const pending = new Promise((resolve) => { settle = resolve; });
+    backgroundTransition = pending;
+    const token = ++swapToken;
+    const previousTheme = theme.state();
+    const previousAdjust = { blur: settings.blur, dim: settings.dim };
+    const previous = layers[activeLayer];
+    const hasImage = previous.classList.contains('is-visible');
+    let saved = false;
+    let completed = false;
+    try {
+      await transitionTheme(() => {
+        theme.apply(null, false);
+        settings.dim = 40;
+        applyAdjust();
+        setAccent(null);
+      }, hasImage ? previous : null, 0);
+      completed = true;
+      if (token === swapToken) {
+        layers.forEach((layer) => {
+          layer.classList.remove('is-visible');
+          layer.style.backgroundImage = '';
+          layer.style.removeProperty('transition');
+          layer.style.removeProperty('opacity');
+          layer.style.removeProperty('will-change');
+        });
+        settings.blur = 0;
+        applyAdjust();
+        keepObjectUrl('');
+        const previousKey = settings.bgKey || 'bg';
+        settings.mode = 'default';
+        settings.url = '';
+        delete settings.bgKey;
+        saved = saveSettings();
+        if (saved) idbDel(previousKey).catch(() => {});
+        bgUrl.value = '';
+      }
+    } catch (e) {
+      if (token === swapToken) {
+        previous.style.removeProperty('opacity');
+        Object.assign(settings, previousAdjust);
+        theme.restore(previousTheme);
+        applyAdjust();
+        setAccent(previousTheme.profile && previousTheme.profile.hue);
+      }
+      if (request === bgRequest) setMsg('恢复默认背景未完成，已保留原背景，请重试。', true);
+    } finally {
+      if (backgroundTransition === pending) backgroundTransition = null;
+      settle();
+    }
+    if (request !== bgRequest || !completed) return;
     setMsg(saved ? '已恢复默认背景。' : '已恢复默认背景，但浏览器未能保存设置。', !saved);
   }
 
@@ -1064,9 +1218,7 @@
       try {
         const img = await loadImage(url, false);
         if (request !== bgRequest) throw new Error('stale');
-        if (!await showImage(url, request) || request !== bgRequest) throw new Error('stale');
-        keepObjectUrl(url);
-        setAccent(pickHue(img));
+        if (!await showImage(url, request, theme.analyze(img), () => keepObjectUrl(url))) throw new Error('stale');
       } catch (e) {
         URL.revokeObjectURL(url);
       }
@@ -1124,6 +1276,7 @@
 
     function frame(time) {
       raf = requestAnimationFrame(frame);
+      if (activeThemeTransition || document.documentElement.classList.contains('is-scrolling')) return;
       // 完整档约 30 帧、轻量档约 15 帧，避免持续占用高刷新率设备
       if (time - last < (motionMode === 'light' ? 66 : 33)) return;
       last = time;
@@ -1207,6 +1360,9 @@
       const delta = lastTime ? Math.min(3, (time - lastTime) / (1000 / 60)) : 1;
       lastTime = time;
       ctx.clearRect(0, 0, w, h);
+      const lightTheme = document.documentElement.dataset.theme === 'light';
+      const ink = lightTheme ? '48, 60, 64' : '255, 255, 255';
+      const accentLightness = lightTheme ? 36 : 78;
       // 冲击波：一圈向外扩散并淡出的光环
       for (let i = bursts.length - 1; i >= 0; i--) {
         const burst = bursts[i];
@@ -1215,7 +1371,7 @@
         burst.radius = 16 + Math.max(0, burst.p) * 320;
         ctx.beginPath();
         ctx.arc(burst.x, burst.y, burst.radius, 0, TAU);
-        ctx.strokeStyle = 'hsla(' + hue + ', 90%, 80%, ' + ((1 - burst.p) * .4).toFixed(3) + ')';
+        ctx.strokeStyle = 'hsla(' + hue + ', 90%, ' + accentLightness + '%, ' + ((1 - burst.p) * .4).toFixed(3) + ')';
         ctx.lineWidth = 1.5;
         ctx.stroke();
       }
@@ -1250,20 +1406,20 @@
           const q = list[j];
           const gap = (p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y);
           if (gap > LINK) continue;
-          ctx.strokeStyle = 'rgba(255, 255, 255, ' + ((1 - gap / LINK) * .13).toFixed(3) + ')';
+          ctx.strokeStyle = 'rgba(' + ink + ', ' + ((1 - gap / LINK) * .13).toFixed(3) + ')';
           ctx.beginPath();
           ctx.moveTo(p.x, p.y);
           ctx.lineTo(q.x, q.y);
           ctx.stroke();
         }
         if (near < REACH) {
-          ctx.strokeStyle = 'hsla(' + hue + ', 90%, 78%, ' + ((1 - near / REACH) * .5).toFixed(3) + ')';
+          ctx.strokeStyle = 'hsla(' + hue + ', 90%, ' + accentLightness + '%, ' + ((1 - near / REACH) * .5).toFixed(3) + ')';
           ctx.beginPath();
           ctx.moveTo(p.x, p.y);
           ctx.lineTo(pointer.x, pointer.y);
           ctx.stroke();
         }
-        ctx.fillStyle = 'rgba(255, 255, 255, ' + p.a.toFixed(3) + ')';
+        ctx.fillStyle = 'rgba(' + ink + ', ' + p.a.toFixed(3) + ')';
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.r, 0, TAU);
         ctx.fill();
@@ -1312,7 +1468,7 @@
     /** 光标移动或页面滚动后，在下一帧统一更新各处的光标坐标 */
     function paint() {
       queued = false;
-      if (!fxOn || !pointer.inside || overlayActive) return;
+      if (!fxOn || !pointer.inside || overlayActive || activeThemeTransition) return;
       // 先读取所有位置，再统一写入
       const glowBox = lit && lit.getBoundingClientRect();
       const tiltBox = tilted && tilted.getBoundingClientRect();
@@ -1344,6 +1500,7 @@
     /** 每帧：背景与时钟的视差缓动，以及粒子绘制 */
     function loop(time) {
       raf = requestAnimationFrame(loop);
+      if (activeThemeTransition) { lastTime = time; return; }
       const interval = 1000 / 60;
       if (lastDraw && time - lastDraw < interval - .5) return;
       lastDraw = time - ((time - (lastDraw || time)) % interval);
@@ -1352,8 +1509,8 @@
       lastTime = time;
       if (finePointer.matches) {
         const strength = motionMode === 'light' ? .3 : 1;
-        const tx = pointer.inside ? (pointer.x / window.innerWidth - .5) * -28 * strength : 0;
-        const ty = pointer.inside ? (pointer.y / window.innerHeight - .5) * -18 * strength : 0;
+        const tx = pointer.inside ? (Math.max(0, Math.min(1, pointer.x / window.innerWidth)) - .5) * -28 * strength : 0;
+        const ty = pointer.inside ? (Math.max(0, Math.min(1, pointer.y / window.innerHeight)) - .5) * -18 * strength : 0;
         if (Math.abs(tx - parX) > .05 || Math.abs(ty - parY) > .05) {
           parX += (tx - parX) * ease;
           parY += (ty - parY) * ease;
@@ -1364,7 +1521,8 @@
           heroTime.style.setProperty('--py', (parY * -.5).toFixed(2) + 'px');
         }
       }
-      particles.draw(time);
+      if (!document.documentElement.classList.contains('is-scrolling')) particles.draw(time);
+      else particles.resetTime();
     }
 
     /** 在卡片或按钮的点击位置放一圈水波纹 */
@@ -1416,6 +1574,7 @@
 
     window.addEventListener('scroll', queue, { passive: true });
     window.addEventListener('resize', () => {
+      pointer.inside = false;
       if (fxOn) particles.resize();
     });
 
@@ -1467,6 +1626,7 @@
     fx.set(settings.fx);
     if (settings.ambient) ambient.start(); else ambient.stop();
     if (!motionEnabled()) {
+      if (activeThemeTransition) activeThemeTransition.finish();
       if (revealer) revealer.disconnect();
       content.querySelectorAll('.reveal').forEach((el) => el.classList.add('is-in'));
       if (searchAnimation) searchAnimation.cancel();
@@ -1740,7 +1900,11 @@
     });
     ['bgBlur', 'bgDim'].forEach((id) => {
       const key = id === 'bgBlur' ? 'blur' : 'dim';
-      $(id).addEventListener('input', (e) => { settings[key] = Number(e.target.value); applyAdjust(); });
+      $(id).addEventListener('input', (e) => {
+        settings[key] = Number(e.target.value);
+        if (key === 'dim') theme.apply(theme.profile, theme.hasImage);
+        applyAdjust();
+      });
       $(id).addEventListener('change', saveSettings);
     });
     $('ambientToggle').addEventListener('change', (e) => {
@@ -1772,6 +1936,7 @@
   // ============================================================
 
   applyMotion();
+  const liquidGlass = new LiquidGlass();
   tick();
   applyAdjust();
   $('ambientToggle').checked = settings.ambient;

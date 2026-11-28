@@ -1,0 +1,365 @@
+/* 语义色统一驱动界面；壁纸只在加载完成后触发主题更新。 */
+:root, html[data-theme="dark"] {
+  --ink: #f5f4ef;
+  --muted: #d8dfd9;
+  --line: rgb(246 250 244 / .2);
+  --line-strong: rgb(246 250 244 / .34);
+  --panel: rgb(18 29 30 / .64);
+  --header-panel: rgb(18 29 30 / .78);
+  --search-panel: rgb(18 29 30 / .72);
+  --panel-strong: rgb(18 29 30 / .88);
+  --tile: rgb(14 24 25 / .62);
+  --tile-hover: rgb(24 37 38 / .78);
+  --wash: rgb(248 248 240 / .08);
+  --accent: hsl(var(--accent-h) 80% 72%);
+  --accent-soft: hsl(var(--accent-h) 80% 72% / .18);
+  --on-accent: #202522;
+  --surface-solid: #202423;
+  --input-surface: rgb(9 13 12 / .28);
+  --glass-edge: rgb(255 255 247 / .2);
+  --glass-rim: rgb(5 14 16 / .18);
+  --glass-shadow: rgb(0 10 12 / .13);
+  --glass-sheen: rgb(255 255 248 / .035);
+  --glass-reflection: rgb(255 255 248 / .012);
+  --glass-specular: rgb(255 255 248 / .58);
+  --label-halo: rgb(11 15 14 / .42);
+  --label-scrim: rgb(13 24 25 / .72);
+  --label-chip: rgb(13 24 25 / .72);
+  --hero-ink: var(--ink);
+  --hero-muted: var(--muted);
+  --hero-accent: var(--accent);
+  --hero-halo: var(--label-halo);
+  --hero-scrim: rgb(9 19 21 / .28);
+  --clock-ink: var(--ink);
+  --clock-accent: var(--accent);
+  --clock-halo: var(--label-halo);
+  --clock-scrim: rgb(9 19 21 / .32);
+  --switch-off: rgb(244 245 240 / .24);
+  --error: #ffb4a8;
+  color-scheme: dark;
+  scrollbar-color: rgb(238 241 234 / .32) transparent;
+}
+
+html[data-theme="light"] {
+  --ink: #1c2a27;
+  --muted: #35453d;
+  --line: rgb(245 255 248 / .62);
+  --line-strong: rgb(52 73 60 / .25);
+  --panel: rgb(246 249 242 / .76);
+  --header-panel: rgb(246 249 242 / .84);
+  --search-panel: rgb(246 249 242 / .8);
+  --panel-strong: rgb(250 252 246 / .9);
+  --tile: rgb(248 251 245 / .74);
+  --tile-hover: rgb(252 254 249 / .9);
+  --wash: rgb(42 57 47 / .065);
+  --accent: hsl(var(--accent-h) 56% 30%);
+  --accent-soft: hsl(var(--accent-h) 56% 30% / .14);
+  --on-accent: #fffdf6;
+  --surface-solid: #f4f3ec;
+  --input-surface: rgb(255 255 253 / .62);
+  --glass-edge: rgb(255 255 255 / .9);
+  --glass-rim: rgb(66 87 72 / .1);
+  --glass-shadow: rgb(31 49 38 / .075);
+  --glass-sheen: rgb(255 255 255 / .12);
+  --glass-reflection: rgb(255 255 255 / .04);
+  --glass-specular: rgb(255 255 255 / .94);
+  --label-halo: rgb(255 253 241 / .8);
+  --label-scrim: rgb(248 251 244 / .74);
+  --label-chip: rgb(248 251 244 / .74);
+  --hero-scrim: rgb(250 253 244 / .24);
+  --clock-scrim: rgb(250 253 244 / .36);
+  --switch-off: rgb(48 63 52 / .24);
+  --error: #aa352b;
+  color-scheme: light;
+  scrollbar-color: rgb(47 62 50 / .32) transparent;
+}
+
+html[data-theme="light"] body { background-color: #e8e9df; }
+html[data-theme="dark"][data-wallpaper-contrast="high"] { --tile: rgb(14 24 25 / .78); --panel: rgb(18 29 30 / .78); }
+html[data-theme="light"][data-wallpaper-contrast="high"] { --tile: rgb(248 251 245 / .82); --panel: rgb(246 249 242 / .82); }
+html[data-theme="dark"][data-header-tone="light"] { --header-panel: rgb(18 29 30 / .86); }
+html[data-theme="light"][data-header-tone="dark"] { --header-panel: rgb(246 249 242 / .9); }
+html[data-theme="dark"][data-header-tone="dark"][data-wallpaper-contrast="normal"] { --header-panel: rgb(18 29 30 / .34); }
+html[data-theme="light"][data-header-tone="light"][data-wallpaper-contrast="normal"] { --header-panel: rgb(246 249 242 / .38); }
+html[data-theme="dark"][data-hero-tone="dark"][data-wallpaper-contrast="normal"] { --search-panel: rgb(18 29 30 / .38); }
+html[data-theme="light"][data-hero-tone="light"][data-wallpaper-contrast="normal"] { --search-panel: rgb(246 249 242 / .42); }
+
+/* 壁纸局部明暗只影响外露文字，玻璃内的文字仍跟随用户选择的主题。 */
+html[data-hero-tone="dark"] {
+  --hero-ink: #fffef7;
+  --hero-muted: #eff3eb;
+  --hero-accent: hsl(var(--accent-h) 86% 79%);
+  --hero-halo: rgb(4 12 15 / .72);
+  --hero-scrim: rgb(9 19 21 / .32);
+}
+html[data-hero-tone="light"] {
+  --hero-ink: #162824;
+  --hero-muted: #283c32;
+  --hero-accent: hsl(var(--accent-h) 62% 24%);
+  --hero-halo: rgb(255 255 247 / .85);
+  --hero-scrim: rgb(250 253 244 / .34);
+}
+html[data-clock-tone="dark"] {
+  --clock-ink: #f7faf1;
+  --clock-accent: hsl(var(--accent-h) 86% 79%);
+  --clock-halo: rgb(4 12 15 / .72);
+  --clock-scrim: rgb(9 19 21 / .46);
+}
+html[data-clock-tone="light"] {
+  --clock-ink: #20362a;
+  --clock-accent: hsl(var(--accent-h) 62% 24%);
+  --clock-halo: rgb(255 255 247 / .85);
+  --clock-scrim: rgb(250 253 244 / .5);
+}
+html[data-wallpaper-contrast="high"][data-hero-tone="dark"] { --hero-scrim: rgb(9 19 21 / .48); }
+html[data-wallpaper-contrast="high"][data-hero-tone="light"] { --hero-scrim: rgb(250 253 244 / .5); }
+html[data-wallpaper-contrast="high"][data-clock-tone="dark"] { --clock-scrim: rgb(9 19 21 / .62); }
+html[data-wallpaper-contrast="high"][data-clock-tone="light"] { --clock-scrim: rgb(250 253 244 / .66); }
+html[data-wallpaper-analysis="unknown"][data-hero-tone="dark"] { --hero-protection: rgb(9 19 21 / .82); }
+html[data-wallpaper-analysis="unknown"][data-hero-tone="light"] { --hero-protection: rgb(250 253 244 / .88); }
+html[data-wallpaper-analysis="unknown"][data-clock-tone="dark"] { --clock-protection: rgb(9 19 21 / .82); }
+html[data-wallpaper-analysis="unknown"][data-clock-tone="light"] { --clock-protection: rgb(250 253 244 / .88); }
+html[data-theme="light"] .bg {
+  background: radial-gradient(120% 90% at 12% 8%, #dce9dd, transparent 55%), radial-gradient(90% 80% at 92% 18%, #eee0c8, transparent 50%), #e9eae1;
+}
+html[data-theme="light"] .bg__ambient { opacity: .22; }
+html[data-theme="light"] .bg__particles { opacity: .65; }
+html[data-theme="light"] .bg::after { opacity: .5; }
+.progress { background: linear-gradient(90deg, var(--accent), var(--ink)); }
+.bg__image.is-visible { will-change: transform, scale; }
+.bg__shade { background: #06090c; opacity: var(--bg-dim); will-change: opacity; }
+
+/* 玻璃表面不逐张实时模糊，避免滚动期间叠加昂贵的重绘。 */
+.immersive .sidebar {
+  background-color: var(--panel);
+  background-image: linear-gradient(145deg, var(--glass-sheen), transparent 38%, var(--glass-reflection));
+  border-color: var(--line);
+  box-shadow: 0 8px 32px var(--glass-shadow), inset 0 1px var(--glass-edge), inset 0 -1px var(--glass-rim);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.topbar--immersive,
+.topbar--immersive.is-docked {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.topbar--immersive > :not(.glass-surface, .search-trigger) { position: relative; z-index: 1; }
+.glass-surface {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: block;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.glass-surface__optics,
+.glass-surface__tint {
+  position: absolute;
+  inset: 0;
+  display: block;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.glass-surface__optics {
+  opacity: 0;
+  -webkit-backdrop-filter: var(--glass-refraction, blur(1px)) saturate(1.06);
+  backdrop-filter: var(--glass-refraction, blur(1px)) saturate(1.06);
+  transition: opacity 220ms var(--ease);
+}
+.is-liquid-glass > .glass-surface > .glass-surface__optics { opacity: 1; }
+.topbar--immersive > .glass-surface > .glass-surface__optics {
+  -webkit-backdrop-filter: var(--glass-refraction, blur(1px)) blur(2px) saturate(1.06);
+  backdrop-filter: var(--glass-refraction, blur(1px)) blur(2px) saturate(1.06);
+}
+.glass-surface__tint {
+  background-color: var(--header-panel);
+  background-image: linear-gradient(155deg, rgb(255 255 255 / .018), transparent 30%, rgb(255 255 255 / .012));
+  border: 1px solid var(--line);
+  box-shadow: 0 6px 20px -7px var(--glass-shadow), inset 0 1px var(--glass-edge), inset 0 -1px var(--glass-rim);
+}
+/* 明亮轮廓与暗侧折线集中在边缘，内容和背景都不经过位移滤镜。 */
+.glass-surface::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(135deg, var(--glass-specular), transparent 24%, transparent 62%, var(--glass-specular) 90%, transparent);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+.immersive .tree__row.is-active .tree__hl { background: linear-gradient(90deg, var(--accent-soft), var(--wash)); }
+.tree__hl { background: var(--wash); }
+.dock-directory, .replay-btn, .immersive .topbar .icon-btn { background: var(--wash); }
+.topbar--immersive :is(.dock-context, .dock-directory, .replay-btn) { color: var(--ink); }
+.immersive .topbar.is-docked .icon-btn { background: transparent; }
+.immersive .search-trigger {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ink);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.immersive .search-trigger.is-docked,
+.immersive .search-trigger.is-liquid-glass.is-docked {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.search-trigger.is-liquid-glass > .glass-surface > .glass-surface__optics { opacity: calc(1 - var(--search-dock-progress, 0) * .82); }
+.search-trigger > .glass-surface > .glass-surface__tint { background-color: var(--search-panel); opacity: calc(1 - var(--search-dock-progress, 0) * .82); }
+.search-trigger > .glass-surface::after { opacity: calc(1 - var(--search-dock-progress, 0) * .82); }
+html[data-theme="dark"][data-hero-tone="light"] { --search-panel: rgb(18 29 30 / .86); }
+html[data-theme="light"][data-hero-tone="dark"] { --search-panel: rgb(246 249 242 / .9); }
+.search-trigger__content { position: relative; z-index: 1; }
+.immersive .search-trigger__key { background: var(--wash); }
+.immersive .card {
+  background-color: var(--tile);
+  background-image: linear-gradient(145deg, var(--glass-sheen), transparent 40%, var(--glass-reflection));
+  border-color: var(--line);
+  border-radius: 16px;
+  box-shadow: 0 4px 16px var(--glass-shadow), inset 0 1px var(--glass-edge), inset 0 -1px var(--glass-rim);
+}
+.immersive .card__icon { border-color: var(--line); background: var(--wash); box-shadow: inset 0 1px var(--glass-reflection); }
+.immersive .card__host,
+.library__intro h2 em,
+.palette__hint { color: var(--muted); }
+.marquee__item { background-color: var(--tile); background-image: linear-gradient(140deg, var(--glass-sheen), transparent 55%); border-color: var(--line); color: var(--ink); box-shadow: inset 0 1px var(--glass-edge); }
+.hero__orb i { border-color: var(--line); }
+.hero__orb i:nth-child(2) { border-color: var(--accent-soft); }
+.hero__word { color: color-mix(in srgb, var(--hero-ink) 9%, transparent); }
+html.is-intro .hero::before { background: var(--surface-solid); }
+.glow-edge::before { background: radial-gradient(circle at center, color-mix(in srgb, var(--accent) 75%, transparent), transparent 70%); }
+.card__fx::before { background: radial-gradient(circle at center, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%); }
+.ripple { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+
+/* 衬底只覆盖文字附近，让明暗混合的照片也能保留清晰的阅读区域。 */
+.immersive :is(.hero__intro, .hero__greeting, .hero__explore) { color: var(--hero-ink); }
+.immersive :is(.hero__eyebrow, .hero__date, .hero__index) { color: var(--hero-muted); }
+.hero__intro > span { color: var(--hero-accent); }
+.signal-dot { background: var(--hero-accent); }
+.hero__explore .icon { border-color: color-mix(in srgb, var(--hero-ink) 40%, transparent); }
+html[data-wallpaper="true"] :is(.hero__eyebrow, .hero__intro, .hero__greeting, .hero__date, .hero__bottom) { text-shadow: 0 1px 2px var(--hero-halo), 0 3px 20px var(--hero-halo); }
+html[data-wallpaper="true"] .hero::after {
+  content: "";
+  position: absolute;
+  z-index: -2;
+  inset: 0 27% 7% -36px;
+  background: radial-gradient(ellipse at 25% 45%, var(--hero-scrim), transparent 75%);
+  pointer-events: none;
+}
+html[data-wallpaper="true"] :is(.group__head, .content__head, .library__intro, .marquee__head) { isolation: isolate; position: relative; }
+html[data-wallpaper="true"] :is(.library__intro, .marquee__head)::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -16px auto -14px -20px;
+  width: min(760px, 100%);
+  border-radius: 24px;
+  background: linear-gradient(90deg, var(--label-scrim), color-mix(in srgb, var(--label-scrim) 90%, transparent) 65%, transparent);
+  pointer-events: none;
+}
+html[data-wallpaper="true"] :is(.group__title, .group__count, .content__title, .content__count, .crumbs .link, .crumbs__current) {
+  border-radius: 5px;
+  background-color: var(--label-chip);
+  box-shadow: 0 0 0 5px var(--label-chip);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.content__title { text-shadow: none; }
+
+.immersive .hero__clock { color: var(--ink); }
+.hero__clock .digit:not(:nth-child(3)) {
+  border-color: var(--line);
+  background-color: var(--tile);
+  background-image: linear-gradient(155deg, var(--glass-sheen), transparent 45%), linear-gradient(180deg, transparent 49.5%, rgb(0 0 0 / .04) 50%, transparent);
+  box-shadow: 0 3px 0 var(--glass-rim), 0 10px 24px -12px var(--glass-shadow), inset 0 1px var(--glass-edge), inset 0 -1px var(--glass-rim);
+}
+.hero__clock .digit:not(:nth-child(3))::after { background: var(--line); box-shadow: 0 1px var(--glass-edge); }
+.hero__clock .digit:nth-child(n + 4) { color: var(--accent); }
+.clock-heading, .clock-heading__zone, .clock-caption { color: var(--clock-ink); text-shadow: 0 1px 2px var(--clock-halo), 0 3px 16px var(--clock-halo); }
+.clock-heading__dot, .immersive .hero__seconds-bar { background: var(--clock-accent); }
+.hero__clock .digit:nth-child(3)::after { background: var(--clock-accent); box-shadow: 0 24px var(--clock-accent); }
+html[data-wallpaper="true"] .hero__time::after { inset: -12px -20px -8px; background: radial-gradient(ellipse, var(--clock-scrim), transparent 78%); }
+
+/* 无法获得像素明暗时只保护文字邻域，不遮住整张壁纸。 */
+html[data-wallpaper-analysis="unknown"] :is(.hero__eyebrow, .hero__greeting, .hero__date, .hero__explore, .hero__index) {
+  border-radius: 4px;
+  background-color: var(--hero-protection);
+  box-shadow: 0 0 0 5px var(--hero-protection);
+}
+html[data-wallpaper-analysis="unknown"] .hero__intro::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -8px -12px;
+  border-radius: 16px;
+  background-color: var(--hero-protection);
+  box-shadow: 0 0 20px 2px var(--hero-protection);
+  pointer-events: none;
+}
+html[data-wallpaper-analysis="unknown"] :is(.clock-heading__label, .clock-heading__zone, .clock-caption > span) {
+  border-radius: 4px;
+  background-color: var(--clock-protection);
+  box-shadow: 0 0 0 5px var(--clock-protection);
+}
+html[data-wallpaper-analysis="unknown"] .clock-caption > span { justify-self: center; }
+html[data-wallpaper-analysis="unknown"] .hero__clock .digit:nth-child(3)::after {
+  box-shadow: 0 0 0 3px var(--clock-protection), 0 24px var(--clock-accent), 0 24px 0 3px var(--clock-protection);
+}
+
+dialog, .immersive .palette, .folder-preview {
+  color: var(--ink);
+  background-color: var(--panel-strong);
+  background-image: linear-gradient(145deg, var(--glass-sheen), transparent 38%, var(--glass-reflection));
+  border-color: var(--line-strong);
+  box-shadow: 0 24px 64px rgb(0 0 0 / .2), inset 0 1px var(--glass-edge), inset 0 -1px var(--glass-rim);
+  -webkit-backdrop-filter: blur(6px) saturate(1.08);
+  backdrop-filter: blur(6px) saturate(1.08);
+}
+html[data-theme="light"] dialog::backdrop { background: rgb(35 40 32 / .22); }
+dialog::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
+.preview-link, .folder-preview__link { border-color: var(--line); }
+.palette__glider { background: var(--accent-soft); }
+.background-random { background: var(--wash); }
+.field__input { color: var(--ink); background: var(--input-surface); }
+.field__input::placeholder { color: var(--muted); opacity: .8; }
+.immersive select.field__input option { color: var(--ink); background: var(--surface-solid); }
+.switch__track { background: var(--switch-off); }
+.switch__input:checked + .switch__track { background: var(--accent); }
+.settings__msg.is-error { color: var(--error); }
+.theme-status { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.field__range:disabled { opacity: .45; }
+html[data-dim-mode="auto"] label[for="bgDim"] { color: var(--muted); }
+
+@media (hover: hover) and (pointer: fine) {
+  .immersive .card:not([aria-disabled="true"]):hover {
+    background-color: var(--tile-hover);
+    background-image: linear-gradient(145deg, var(--glass-sheen), transparent 40%, var(--glass-reflection));
+    box-shadow: 0 14px 28px -12px var(--glass-shadow), inset 0 1px var(--glass-edge), inset 0 -1px var(--glass-rim);
+  }
+  .marquee__item:hover { background-color: var(--tile-hover); background-image: linear-gradient(140deg, var(--glass-sheen), transparent 55%); }
+  .immersive .search-trigger:is(:hover, .is-docked:hover) { background: transparent; border-color: transparent; box-shadow: none; }
+  .btn:hover { background: var(--wash); }
+  .btn--primary:hover { background: color-mix(in srgb, var(--accent) 88%, var(--ink)); }
+}
+.immersive .card:focus-visible { background-color: var(--tile-hover); background-image: linear-gradient(145deg, var(--glass-sheen), transparent 40%, var(--glass-reflection)); }
+
+@media (hover: hover) and (pointer: fine) and (forced-colors: none) {
+  html.immersive[data-theme="light"] { cursor: url('../icons/cursor-default-light.svg') 4 3, default; }
+  html.immersive[data-theme="light"] :is(a[href], button, select, summary, label[for], [role="button"], [role="option"], input[type="button"], input[type="submit"], input[type="reset"], input[type="file"], input[type="color"], input[type="checkbox"], input[type="radio"], .dropzone, .switch) { cursor: url('../icons/cursor-link-light.svg') 4 3, pointer; }
+  html.immersive[data-theme="light"] :is(:disabled, [aria-disabled="true"], [aria-disabled="true"] *) { cursor: not-allowed; }
+}
+
+/* 换图时暂缓循环动效，渐变只由可见背景和面板参与。 */
+html[data-theme-transition="true"] :is(.bg__image, .marquee__track) { animation-play-state: paused; }
+html[data-theme-transition="true"] * { transition-property: transform, opacity, scale !important; }
+html[data-theme-transition="true"] :is(.hero__time, .hero__orb, .hero__word) { animation-play-state: paused; }

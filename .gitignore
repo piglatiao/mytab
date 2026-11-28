@@ -1,2 +1,6 @@
 # 带日期的书签导出文件不提交，线上只使用 bookmarks.html
 bookmarks_*.html
+
+# 壁纸明暗数据由部署脚本生成，本地缓存不提交
+/wallpaper-profiles.json
+/.cache/wallpaper-profiles.json
